@@ -16,6 +16,7 @@ ICONS = os.environ.get("SYZ_ICONS", "/usr/share/syz/store-icons")
 EXPORTS = "/var/lib/flatpak/exports/share/applications"
 CATALOG = "/var/lib/flatpak/appstream/flathub/x86_64/active"
 EPIC = "epic-games-launcher"
+FLATPAK_HELPER = "/usr/local/bin/syz-flatpak"
 EVERY = "Alle Programme"
 PAGE = 60
 # Startdateien der mitgelieferten Programme
@@ -33,7 +34,7 @@ APPS = [
     ("com.opera.Opera", "Opera", "Internet", "Webbrowser von Opera", "browser", ""),
     ("thunderbird", "Thunderbird", "Internet", "E-Mail-Programm", "mail email e-mail outlook", "thunderbird"),
     ("com.valvesoftware.Steam", "Steam", "Spiele", "Spiele kaufen und spielen", "games valve", ""),
-    ("epic", "Epic Games Launcher", "Spiele", "Der offizielle Launcher von Epic (Testversion)", "epic fortnite", ""),
+    ("epic", "Epic Games Launcher", "Spiele", "Der offizielle Launcher von Epic", "epic fortnite", ""),
     ("org.prismlauncher.PrismLauncher", "Prism Launcher", "Spiele", "Starter für Minecraft", "minecraft", ""),
     ("com.discordapp.Discord", "Discord", "Chat", "Chat und Sprachanrufe", "", ""),
     ("org.telegram.desktop", "Telegram", "Chat", "Nachrichten-App", "messenger", ""),
@@ -137,6 +138,15 @@ def as_root(arguments):
     except (OSError, subprocess.SubprocessError):
         free = False
     return ("sudo", ["-n"] + arguments) if free else ("pkexec", arguments)
+
+
+def progress_line(line):
+    """Liest "SYZ <Teil> <Teile> <Prozent>" aus der Ausgabe der Installationshelfer."""
+    words = line.split()
+    if len(words) != 4 or words[0] != "SYZ" or not all(w.isdigit() for w in words[1:]):
+        return None
+    part, parts, percent = (int(w) for w in words[1:])
+    return part, parts, min(100, percent)
 
 
 def catalog_file():
@@ -257,12 +267,17 @@ class Card(QFrame):
         box.addWidget(self.status)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
+        self.bar.setRange(0, 100)
         box.addWidget(self.bar)
         row = QHBoxLayout()
         self.remove = QPushButton("Entfernen")
         self.remove.setObjectName("link")
         self.remove.clicked.connect(lambda: store.uninstall(app))
         row.addWidget(self.remove)
+        self.cancel = QPushButton("Abbrechen")
+        self.cancel.setObjectName("link")
+        self.cancel.clicked.connect(lambda: store.cancel(app))
+        row.addWidget(self.cancel)
         row.addStretch(1)
         self.button = QPushButton()
         self.button.setMinimumWidth(130)
@@ -277,11 +292,12 @@ class Card(QFrame):
         opening = key == self.store.opening
         waiting = key in self.store.queue
         ready = bool(self.app[5]) or key in self.store.installed
-        self.bar.setVisible(busy)
-        self.bar.setRange(0, 100 if self.store.percent else 0)
+        installing = busy and self.store.action == "install"
+        self.bar.setVisible(installing)
         self.bar.setValue(self.store.percent)
         self.status.setText(self.store.message if busy else "")
-        self.remove.setVisible(ready and not self.app[5] and not busy)
+        self.remove.setVisible(ready and not self.app[5] and not busy and not waiting)
+        self.cancel.setVisible(waiting or (installing and self.store.cancelable and not self.store.cancelling))
         self.button.setEnabled(not busy and not waiting and not opening)
         self.button.setText("Wird geöffnet…" if opening else "Läuft…" if busy else "Wartet…" if waiting
                             else "Öffnen" if ready else "Installieren")
@@ -303,7 +319,8 @@ class Store(QWidget):
         self.resize(1080, 720)
         self.installed = installed_apps()
         self.queue, self.current, self.action, self.process = [], None, "", None
-        self.percent, self.message, self.log = 0, "", ""
+        self.percent, self.message, self.log, self.rest = 0, "", "", ""
+        self.cancelable, self.cancelling = False, False
         self.category, self.cards, self.columns = "Empfohlen", [], 3
         self.opening, self.shown = "", PAGE
         self.catalog, self.icons, self.loading, self.catalog_error = [], {}, False, ""
@@ -497,17 +514,35 @@ class Store(QWidget):
             return
         self.start(app[0], "remove")
 
+    def cancel(self, app):
+        key = app[0]
+        if key in self.queue:
+            self.queue.remove(key)
+        elif key == self.current and self.action == "install" and self.cancelable and not self.cancelling:
+            self.cancelling = True
+            self.message = "Wird abgebrochen…"
+            process = self.process
+            process.write(b"cancel\n")
+            if key != "epic":
+                QTimer.singleShot(15000, lambda: self.force_stop(process))
+        self.refresh()
+
+    def force_stop(self, process):
+        if self.current and self.cancelling and self.process is process:
+            process.kill()
+
     def next_job(self):
         if not self.current and self.queue:
             self.start(self.queue.pop(0), "install")
 
     def start(self, key, action):
-        self.current, self.action, self.percent, self.log = key, action, 0, ""
-        self.message = "Wird heruntergeladen und installiert…" if action == "install" else "Wird entfernt…"
+        self.current, self.action, self.percent, self.log, self.rest = key, action, 0, "", ""
+        self.cancelable, self.cancelling = action == "install", False
+        self.message = "Wird vorbereitet…" if action == "install" else "Wird entfernt…"
         if key == "epic":
             program, args = as_root(["/usr/local/sbin/syz-epic", action])
         elif action == "install":
-            program, args = "flatpak", ["install", "-y", "--system", "flathub", key]
+            program, args = FLATPAK_HELPER, [key]
         else:
             program, args = "flatpak", ["uninstall", "-y", "--system", key]
         self.process = QProcess(self)
@@ -521,10 +556,24 @@ class Store(QWidget):
     def read(self):
         chunk = bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace")
         self.log = (self.log + chunk)[-3000:]
-        numbers = [w.rstrip("%") for w in chunk.split() if w.endswith("%") and w.rstrip("%").isdigit()]
-        if numbers:
-            self.percent = min(100, int(numbers[-1]))
+        lines = (self.rest + chunk).split("\n")
+        self.rest = lines.pop()
+        for line in lines:
+            self.output(line)
         self.refresh()
+
+    def output(self, line):
+        if line.strip() == "SYZ-NOCANCEL":
+            self.cancelable = False
+            return
+        found = progress_line(line)
+        if not found or self.action != "install":
+            return
+        part, parts, percent = found
+        # Der Balken laeuft nur vorwaerts, genau einmal von 0 bis 100
+        self.percent = max(self.percent, percent)
+        if not self.cancelling:
+            self.message = "Wird installiert… Teil %d von %d · %d %%" % (part, parts, self.percent)
 
     def failed_to_start(self, error):
         if error == QProcess.ProcessError.FailedToStart:
@@ -534,9 +583,13 @@ class Store(QWidget):
     def finished(self, code, *_):
         key, action = self.current, self.action
         name = self.known[key][1]
+        cancelled, self.cancelling = self.cancelling, False
         self.current = None
         self.installed = installed_apps()
-        if code != 0:
+        # 3: abgebrochen, 126: Rueckfrage nach Administratorrechten abgelehnt
+        if code != 0 and (cancelled or code in (3, 126)):
+            pass
+        elif code != 0:
             box = QMessageBox(QMessageBox.Icon.Warning, "Hat nicht geklappt",
                               name + ": Der Vorgang ist fehlgeschlagen. Prüfe Internet und freien Speicher.", parent=self)
             box.setDetailedText(self.log)
@@ -563,7 +616,9 @@ class Store(QWidget):
 
     def closeEvent(self, event):
         if self.current:
-            QMessageBox.information(self, "Bitte warten", "Die Installation läuft noch. Du kannst das Fenster minimieren.")
+            QMessageBox.information(
+                self, "Bitte warten", "Es läuft noch etwas. Du kannst das Fenster minimieren "
+                "oder die Installation zuerst mit „Abbrechen“ beenden.")
             event.ignore()
 
 
@@ -610,9 +665,36 @@ def selftest(folder):
     store.queue.append("com.valvesoftware.Steam")
     store.refresh()
     store.queue.clear()
-    store.current, store.action = "epic", "install"
+    assert [a[3] for a in APPS if a[0] == "epic"] == ["Der offizielle Launcher von Epic"]
+    assert not QPixmap(os.path.join(ICONS, "epic.png")).isNull(), "Epic-Logo fehlt"
+    store.installed.discard("epic")
+    store.installed.discard("com.valvesoftware.Steam")
+    store.current, store.action, store.cancelable = "epic", "install", True
+    store.queue.append("com.valvesoftware.Steam")
+    store.output("SYZ 2 4 37")
+    store.output("SYZ 3 4 20")
+    assert store.percent == 37 and "Teil 3 von 4" in store.message, (store.percent, store.message)
     store.refresh()
-    store.current = None
+    cards = {c.app[0]: c for c in store.cards}
+    assert not cards["epic"].cancel.isHidden() and not cards["com.valvesoftware.Steam"].cancel.isHidden()
+    assert cards["org.prismlauncher.PrismLauncher"].cancel.isHidden()
+    shot("store-laeuft.png")
+    cards["com.valvesoftware.Steam"].cancel.click()
+    assert store.queue == []
+    store.output("SYZ-NOCANCEL")
+    store.refresh()
+    assert cards["epic"].cancel.isHidden()
+    # Abbrechen eines laufenden Vorgangs
+    store.current, store.action, store.cancelable = "com.valvesoftware.Steam", "install", True
+    store.process = QProcess(store)
+    store.process.finished.connect(store.finished)
+    store.process.start("sh", ["-c", "read line; test \"$line\" = cancel && exit 3; exit 1"])
+    assert store.process.waitForStarted(5000)
+    store.cancel(next(a for a in APPS if a[0] == "com.valvesoftware.Steam"))
+    assert store.process.waitForFinished(5000) and store.process.exitCode() == 3
+    app.processEvents()
+    assert store.current is None
+    assert not [w for w in app.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()]
     store.shortcut("com.valvesoftware.Steam", False)
     print("Selbsttest bestanden")
 
