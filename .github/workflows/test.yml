@@ -31,7 +31,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir iso out
-          gh release download --dir iso --pattern 'syz-os.iso.teil*' --pattern pruefsumme.txt
+          # Immer der Bau mit der hoechsten Nummer, "latest" kann ein aelterer sein
+          tag=$(gh release list --limit 50 --json tagName -q '[.[].tagName | select(startswith("build-")) | ltrimstr("build-") | tonumber] | "build-\(max)"')
+          echo "Geprueft wird $tag"
+          gh release download "$tag" --dir iso --pattern 'syz-os.iso.teil*' --pattern pruefsumme.txt
           cd iso
           cat syz-os.iso.teil* > syz-os.iso
           rm syz-os.iso.teil*
@@ -54,4 +57,5 @@ jobs:
           montage -label '%f' -pointsize 20 -tile 3x -geometry 640x400+6+6 ./*.png "uebersicht-${{ matrix.art }}.jpg"
           gh release view pruefung > /dev/null 2>&1 || gh release create pruefung --prerelease --title "Testbilder (nicht herunterladen)" --notes "Bildschirmfotos der automatischen Pruefung." || true
           sleep 5
+          for f in *.png *.jpg; do mv "$f" "lauf${{ github.run_number }}-$f"; done
           gh release upload pruefung ./*.png ./*.jpg --clobber
