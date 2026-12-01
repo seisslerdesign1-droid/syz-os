@@ -14,20 +14,16 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
           apt-get install -qq -y --no-install-recommends wget ca-certificates > /dev/null 2>&1
-          wget -q -O /tmp/epic.deb https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb
-          ls -l /tmp/epic.deb
-          dpkg-deb -c /tmp/epic.deb
-          dpkg-deb -x /tmp/epic.deb /tmp/x
-          dpkg-deb -e /tmp/epic.deb /tmp/c
-          cat /tmp/x/usr/share/applications/*.desktop
-          ls /tmp/c
-          cat /tmp/c/postinst
-          wget -S --spider https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb 2>&1
           cd /tmp
-          apt-get download grub-efi-amd64 grub-pc plasma-workspace > /dev/null
-          for d in grub-efi-amd64 grub-pc; do dpkg-deb -e $d*.deb g-$d; echo "== $d postinst"; grep -nE 'bootloader.id|bootloader_id|DISTRIBUTOR' g-$d/postinst; done
-          dpkg-deb -c plasma-workspace*.deb | grep -E 'sessions/'
-          grep -c . /dev/null
+          apt-get download grub-pc grub-common wireplumber > /dev/null
+          dpkg-deb -e grub-pc*.deb pc; sed -n 700,800p pc/postinst
+          dpkg-deb -x grub-common*.deb gc; cat gc/etc/grub.d/10_linux | sed -n '1,120p;/menuentry/p;/OS=/p;/title/p'
+          dpkg-deb -x wireplumber*.deb wp
+          cd wp/usr/share/wireplumber
+          ls scripts/device scripts/default-nodes
+          cat scripts/device/find-preferred-profile.lua scripts/device/find-best-profile.lua scripts/default-nodes/rescan.lua
+          grep -n -B3 -A12 -E 'profile.priority|restore-props|restore-profile' wireplumber.conf | head -150
+          true
           EOF
           sed -i 's/^          //' i.sh
           docker run --rm -v "$PWD:/w" debian:trixie bash /w/i.sh
