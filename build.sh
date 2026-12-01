@@ -370,7 +370,13 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 plasma-apply-colorscheme BreezeDark
 plasma-apply-colorscheme --accent-color '#2dd4bf'
 plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
-JS='var p = panels(); for (var i = 0; i < p.length; i++) { var w = p[i].widgets(); for (var j = 0; j < w.length; j++) { if (w[j].type == "org.kde.plasma.kickoff") { w[j].currentConfigGroup = ["General"]; w[j].writeConfig("icon", "syz-logo"); } if (w[j].type == "org.kde.plasma.icontasks") { w[j].currentConfigGroup = ["General"]; w[j].writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]); } } }'
+# Taskleiste: Menueknopf und Symbole in der Mitte, Uhr und Statussymbole rechts
+JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
+var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2);
+p.addWidget("org.kde.plasma.panelspacer");
+var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-logo"); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
+var tasks = p.addWidget("org.kde.plasma.icontasks"); tasks.currentConfigGroup = ["General"]; tasks.writeConfig("fill", false); tasks.writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]);
+var rest = ["panelspacer", "marginsseparator", "systemtray", "digitalclock", "showdesktop"]; for (var j = 0; j < rest.length; j++) { p.addWidget("org.kde.plasma." + rest[j]); }'
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$JS" && touch "$MARK"
 EOF
 cat > $INC/etc/xdg/autostart/syz-firstrun.desktop <<'EOF'
