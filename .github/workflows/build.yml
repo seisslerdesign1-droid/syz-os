@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [build.sh, logo.svg, .github/workflows/build.yml]
+    paths: [build.sh, logo.svg, syz-store.py, boot-test.py, .github/workflows/build.yml]
 permissions:
   contents: write
 jobs:
@@ -16,6 +16,14 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL && df -h .
       - name: ISO bauen
         run: docker run --rm --privileged -v "$PWD:/work" debian:trixie bash /work/build.sh
+      - name: Probestart im virtuellen PC
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf imagemagick
+          sudo chmod 666 /dev/kvm
+          sudo python3 boot-test.py out/syz-os.iso out
       - name: In Teile aufteilen
         run: |
           sudo chown -R "$USER" out
