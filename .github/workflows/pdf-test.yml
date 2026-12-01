@@ -1,0 +1,19 @@
+name: PDF pruefen
+on:
+  push:
+    paths:
+      - syz-pdf.py
+      - .github/workflows/pdf-test.yml
+  workflow_dispatch:
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-liberation
+          python3 -m venv /tmp/v
+          /tmp/v/bin/pip install PyQt6 pymupdf
+          /tmp/v/bin/python syz-pdf.py --selftest /tmp/pdfout
