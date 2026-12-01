@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""Prueft das ISO in virtuellen PCs: Installation ohne Internet, Start von der Festplatte, Ton, Store.
+
+Aufruf: install-test.py <iso> <ausgabeordner> <bios|uefi|live>
+  bios  BIOS, Installation ohne Passwort, danach Start von Festplatte und langer Leerlauf
+  uefi  UEFI, Installation mit Passwort, danach Start von Festplatte
+  live  Stick-Betrieb mit Internet: Ton, Store, Epic
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+ISO, OUT, MODE = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]
+WORK = "/tmp/syz-test-" + MODE
+os.makedirs(OUT, exist_ok=True)
+os.makedirs(WORK, exist_ok=True)
+CMDLINE = ("boot=live components quiet splash locales=de_DE.UTF-8 keyboard-layouts=de "
+           "timezone=Europe/Berlin utc=no noeject noprompt loglevel=3 hostname=syz-os "
+           "username=syz user-fullname=SyZ systemd.debug_shell=ttyS0")
+PASSWORD = "geheim12"
+results = []
+
+
+def log(*words):
+    print(time.strftime("%H:%M:%S"), *words, flush=True)
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok)))
+    log("PRUEFUNG", "OK    " if ok else "FEHLER", name, detail)
+    return bool(ok)
+
+
+def run(*command, **extra):
+    return subprocess.run(command, check=True, **extra)
+
+
+class Abort(Exception):
+    pass
+
+
+class VM:
+    def __init__(self, name, disk=None, cdrom=False, kernel=False, network=False, uefi=False, extra=(), memory=6144):
+        self.name, self.count, self.shots = name, 0, 0
+        qmp, serial = "%s/%s.qmp" % (WORK, name), "%s/%s.serial" % (WORK, name)
+        command = ["qemu-system-x86_64", "-accel", "kvm", "-accel", "tcg", "-cpu", "max", "-m", str(memory),
+                   "-smp", "4", "-vga", "none", "-device", "virtio-vga", "-display", "none",
+                   "-device", "qemu-xhci,id=usb", "-device", "usb-tablet",
+                   "-qmp", "unix:%s,server,nowait" % qmp, "-serial", "unix:%s,server,nowait" % serial]
+        command += ["-nic", "user,model=virtio-net-pci"] if network else ["-nic", "none"]
+        if uefi:
+            variables = WORK + "/uefi-vars.fd"
+            if not os.path.exists(variables):
+                run("cp", "/usr/share/OVMF/OVMF_VARS_4M.fd", variables)
+            command += ["-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
+                        "-drive", "if=pflash,format=raw,file=" + variables]
+        if disk:
+            command += ["-drive", "if=none,id=hd,format=qcow2,file=" + disk,
+                        "-device", "ide-hd,drive=hd,rotation_rate=7200,bootindex=%d" % (2 if cdrom else 1)]
+        if cdrom:
+            command += ["-cdrom", ISO]
+        if kernel:
+            command += ["-kernel", WORK + "/vmlinuz", "-initrd", WORK + "/initrd.img", "-append", CMDLINE]
+        elif cdrom:
+            command += ["-boot", "d"]
+        self.process = subprocess.Popen(command + list(extra))
+        self.qmp = self.connect(qmp)
+        self.qmp_file = self.qmp.makefile("r")
+        self.qmp_file.readline()
+        self.command("qmp_capabilities")
+        self.buffer = ""
+        self.serial = self.connect(serial)
+        threading.Thread(target=self.drain, daemon=True).start()
+
+    def connect(self, path):
+        for _ in range(100):
+            try:
+                s = socket.socket(socket.AF_UNIX)
+                s.connect(path)
+                return s
+            except OSError:
+                if self.process.poll() is not None:
+                    raise Abort("Der virtuelle PC ist nicht gestartet.")
+                time.sleep(0.2)
+        raise Abort("Keine Verbindung zum virtuellen PC.")
+
+    def drain(self):
+        while True:
+            try:
+                data = self.serial.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            self.buffer = (self.buffer + data.decode("utf-8", "replace"))[-400000:]
+
+    def command(self, name, **arguments):
+        message = {"execute": name}
+        if arguments:
+            message["arguments"] = arguments
+        self.qmp.sendall((json.dumps(message) + "\n").encode())
+        while True:
+            line = self.qmp_file.readline()
+            if not line:
+                raise Abort("Der virtuelle PC antwortet nicht mehr.")
+            answer = json.loads(line)
+            if "return" in answer or "error" in answer:
+                return answer
+
+    # ---------- Konsole (Root-Zugang nur im Testlauf) ----------
+    def sh(self, command, timeout=120, show=True):
+        self.count += 1
+        n = self.count
+        self.buffer = ""
+        line = "echo __S\"\"%d; { %s\n} 2>&1; echo __E\"\"%d=$?\n" % (n, command, n)
+        self.serial.sendall(line.encode())
+        end = time.time() + timeout
+        while time.time() < end:
+            found = re.search(r"__S%d\r?\n(.*?)__E%d=(\d+)" % (n, n), self.buffer, re.S)
+            if found:
+                text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", found.group(1)).replace("\r", "")
+                if show:
+                    log("$", command[:300])
+                    print(text[-6000:], "-> %s" % found.group(2), flush=True)
+                return int(found.group(2)), text
+            time.sleep(0.5)
+        log("$", command[:300], "-> keine Antwort")
+        return -1, self.buffer
+
+    def wait_shell(self, timeout=420):
+        end = time.time() + timeout
+        while time.time() < end:
+            self.serial.sendall(b"stty -echo; export PS1= PAGER=cat SYSTEMD_PAGER=\n")
+            if self.sh("true", timeout=10, show=False)[0] == 0:
+                return True
+        return False
+
+    def wait_for(self, command, timeout=300, pause=5):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.sh(command, show=False, timeout=60)[0] == 0:
+                return True
+            time.sleep(pause)
+        return False
+
+    # ---------- Bildschirm, Maus, Tastatur ----------
+    def photo(self, label):
+        self.shots += 1
+        path = "%s/%s-%02d-%s.png" % (OUT, self.name, self.shots, label)
+        self.command("screendump", filename=path, format="png")
+        log("Foto", os.path.basename(path))
+        return path
+
+    def words(self):
+        picture = WORK + "/ocr.png"
+        self.command("screendump", filename=picture, format="png")
+        size = subprocess.run(["identify", "-format", "%w %h", picture], capture_output=True, text=True).stdout.split()
+        width, height = int(size[0]), int(size[1])
+        found = []
+        for variant in ([], ["-negate"]):
+            run("convert", picture, "-resize", "200%", "-colorspace", "Gray", *variant, WORK + "/ocr2.png")
+            out = subprocess.run(["tesseract", WORK + "/ocr2.png", "-", "-l", "deu", "--psm", "11", "tsv"],
+                                 capture_output=True, text=True).stdout
+            for row in out.splitlines()[1:]:
+                f = row.split("\t")
+                if len(f) == 12 and f[11].strip():
+                    x, y, w, h = (int(v) / 2 for v in f[6:10])
+                    found.append((clean(f[11]), x + w / 2, y + h / 2, x, x + w))
+        return found, width, height
+
+    def find(self, phrase, minx=0):
+        """Alle Fundstellen eines Textes als (x, y, breite, hoehe), oberste zuerst."""
+        words, width, height = self.words()
+        parts = [clean(p) for p in phrase.split()]
+        # Sehr kurze Woerter wie "OK" muessen genau passen
+        match = lambda part, text: part == text if len(part) < 4 else part in text
+        hits = []
+        for word in words:
+            if not match(parts[0], word[0]) or word[1] < minx:
+                continue
+            last = word
+            for part in parts[1:]:
+                follow = [w for w in words if match(part, w[0]) and abs(w[2] - last[2]) < 12 and -5 < w[3] - last[4] < 40]
+                if not follow:
+                    last = None
+                    break
+                last = follow[0]
+            if last:
+                hit = ((word[3] + last[4]) / 2, word[2])
+                if not any(abs(hit[0] - h[0]) < 8 and abs(hit[1] - h[1]) < 8 for h in hits):
+                    hits.append(hit)
+        return sorted(hits, key=lambda h: h[1]), width, height
+
+    def see(self, *phrases, timeout=120, pause=5):
+        """Wartet, bis einer der Texte zu sehen ist; gibt ihn zurueck."""
+        end = time.time() + timeout
+        while True:
+            for phrase in phrases:
+                if self.find(phrase)[0]:
+                    return phrase
+            if time.time() > end:
+                return None
+            time.sleep(pause)
+
+    def move(self, x, y, width, height):
+        self.command("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / width)}},
+            {"type": "abs", "data": {"axis": "y", "value": int(y * 32767 / height)}}])
+        time.sleep(0.2)
+
+    def button(self, down):
+        self.command("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+        time.sleep(0.07)
+
+    def click(self, phrase, which=-1, double=False, dy=0, timeout=90, minx=0):
+        """Klickt auf einen Text. which: -1 die unterste Fundstelle, 0 die oberste."""
+        end = time.time() + timeout
+        while True:
+            hits, width, height = self.find(phrase, minx)
+            if hits:
+                break
+            if time.time() > end:
+                self.photo("nicht-gefunden")
+                raise Abort("Auf dem Bildschirm fehlt: " + phrase)
+            time.sleep(4)
+        x, y = hits[which]
+        log("Klick auf", phrase, int(x), int(y + dy))
+        self.move(x, y + dy, width, height)
+        for _ in range(2 if double else 1):
+            self.button(True)
+            self.button(False)
+        # Maus wegbewegen, damit sie nichts verdeckt
+        time.sleep(0.5)
+        self.move(width - 4, height / 2, width, height)
+        time.sleep(1.5)
+
+    def key(self, *keys):
+        self.command("send-key", keys=[{"type": "qcode", "data": k} for k in keys])
+        time.sleep(0.25)
+
+    def type(self, text):
+        names = {" ": "spc", "-": "slash"}
+        for c in text:
+            if c.isupper():
+                self.key("shift", c.lower())
+            else:
+                self.key(names.get(c, c))
+
+    def stop(self, clean_shutdown=False):
+        if clean_shutdown:
+            self.serial.sendall(b"systemctl poweroff\n")
+            try:
+                self.process.wait(120)
+                return
+            except subprocess.TimeoutExpired:
+                log("Herunterfahren dauert zu lange")
+        self.process.kill()
+        self.process.wait()
+
+
+def clean(word):
+    return re.sub(r"[^a-z0-9äöüß]", "", word.lower())
+
+
+def session(name):
+    """Befehlsanfang, mit dem die Konsole etwas in der Sitzung eines Benutzers ausfuehrt."""
+    return ("runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/1000 "
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " % name)
+
+
+def extract_kernel():
+    for source, target in (("/live/vmlinuz", "vmlinuz"), ("/live/initrd.img", "initrd.img")):
+        run("xorriso", "-osirrox", "on", "-indev", ISO, "-extract", source, WORK + "/" + target)
+        os.chmod(WORK + "/" + target, 0o644)
+
+
+# ---------- Installation ----------
+def install(uefi, password):
+    disk = WORK + "/platte.qcow2"
+    run("qemu-img", "create", "-q", "-f", "qcow2", disk, "30G")
+    vm = VM(MODE + "-installation", disk=disk, cdrom=True, kernel=True, network=False, uefi=uefi)
+    try:
+        if not vm.wait_shell():
+            raise Abort("Das Live-System startet nicht.")
+        if not vm.see("installieren", timeout=300):
+            vm.photo("ohne-desktop")
+            raise Abort("Kein Symbol zum Installieren auf dem Desktop.")
+        time.sleep(25)
+        vm.photo("stick-desktop")
+        vm.click("installieren", which=0, double=True)
+        if not vm.see("Willkommen", timeout=90):
+            vm.photo("kein-installationsfenster")
+            raise Abort("Das Installationsprogramm erscheint nicht.")
+        vm.photo("willkommen")
+        check("Installation: nirgends Debian auf der ersten Seite", not vm.find("Debian")[0])
+        vm.click("Weiter")
+        time.sleep(4)
+        vm.photo("ort")
+        vm.click("Weiter")
+        time.sleep(4)
+        vm.photo("tastatur")
+        vm.click("Weiter")
+        vm.see("löschen", timeout=90)
+        vm.click("löschen", which=0)
+        time.sleep(3)
+        vm.photo("festplatte")
+        vm.click("Weiter")
+        time.sleep(4)
+        vm.photo("benutzer-leer")
+        vm.click("Name", which=0, dy=30)
+        vm.type("Test")
+        time.sleep(2)
+        if password:
+            for _ in range(3):
+                vm.key("tab")
+            vm.type(password)
+            vm.key("tab")
+            vm.type(password)
+        time.sleep(3)
+        vm.photo("benutzer")
+        vm.click("Weiter")
+        time.sleep(5)
+        vm.photo("uebersicht")
+        vm.click("Installieren")
+        time.sleep(3)
+        vm.photo("rueckfrage")
+        if vm.find("Jetzt installieren")[0]:
+            vm.click("Jetzt installieren")
+        else:
+            vm.click("Installieren")
+        time.sleep(45)
+        vm.photo("laeuft")
+        end = time.time() + 2400
+        state = None
+        while time.time() < end:
+            state = vm.see("fehlgeschlagen", "abgeschlossen", "Alles erledigt", "neu starten", timeout=0)
+            if state:
+                break
+            time.sleep(20)
+        time.sleep(5)
+        vm.photo("ende")
+        if not check("Installation ohne Internet abgeschlossen (%s)" % MODE, state and state != "fehlgeschlagen", str(state)):
+            vm.sh("tail -n 120 /root/.cache/calamares/session.log")
+            raise Abort("Installation nicht abgeschlossen.")
+        vm.sh("grep -nE 'ERROR|WARNING' /root/.cache/calamares/session.log | tail -n 30")
+        vm.sh("lsblk -f")
+    finally:
+        vm.stop(clean_shutdown=True)
+    return disk
+
+
+def inspect_disk(disk, uefi):
+    """Sieht die installierte Platte an und schaltet fuer den Test eine Konsole ein."""
+    mount = WORK + "/mnt"
+    os.makedirs(mount, exist_ok=True)
+    run("modprobe", "nbd", "max_part=8")
+    run("qemu-nbd", "-c", "/dev/nbd0", disk)
+    try:
+        time.sleep(3)
+        listing = subprocess.run(["lsblk", "-rbno", "NAME,FSTYPE,SIZE", "/dev/nbd0"], capture_output=True, text=True).stdout
+        log(listing)
+        parts = [r.split() for r in listing.splitlines()]
+        ext = sorted((r for r in parts if len(r) == 3 and r[1] == "ext4"), key=lambda r: int(r[2]))
+        run("mount", "/dev/" + ext[-1][0], mount)
+        try:
+            with open(mount + "/boot/grub/grub.cfg") as f:
+                titles = re.findall(r"^\s*(?:menuentry|submenu) '([^']*)'", f.read(), re.M)
+            log("Startmenue:", titles)
+            check("Startmenue der Platte nennt SyZ OS", titles and titles[0] == "SyZ OS"
+                  and not any("Debian" in t or "Linux" in t for t in titles), str(titles))
+            status = open(mount + "/var/lib/dpkg/status").read()
+            wanted = "grub-efi-amd64" if uefi else "grub-pc"
+            check("Startlader %s installiert" % wanted,
+                  re.search(r"Package: %s\nStatus: install ok installed" % wanted, status))
+            with open(mount + "/etc/shadow") as f:
+                log("Passwortfeld nach Installation:", [l.split(":")[1][:4] for l in f if l.startswith("test:")])
+            drop = mount + "/etc/systemd/system/debug-shell.service.d"
+            os.makedirs(drop, exist_ok=True)
+            with open(drop + "/seriell.conf", "w") as f:
+                f.write("[Service]\nTTYPath=/dev/ttyS0\n")
+            run("systemctl", "--root=" + mount, "enable", "debug-shell.service")
+        finally:
+            run("umount", mount)
+    finally:
+        run("qemu-nbd", "-d", "/dev/nbd0")
+
+
+def installed(disk, uefi, password):
+    audio = ["-audiodev", "none,id=ton", "-device", "intel-hda", "-device", "hda-duplex,audiodev=ton"]
+    vm = VM(MODE + "-festplatte", disk=disk, uefi=uefi, extra=audio)
+    user = session("test")
+    start = user + "systemd-run --user --quiet "
+    try:
+        for t in (6, 12):
+            time.sleep(6)
+            vm.photo("start-%02d" % t)
+        if not check("Start von der Festplatte (%s)" % MODE, vm.wait_shell(300)):
+            vm.photo("startet-nicht")
+            raise Abort("Das installierte System startet nicht.")
+        time.sleep(30)
+        vm.photo("nach-start")
+        desktop = "loginctl list-sessions --no-legend | grep -q ' test ' && pgrep -u test plasmashell > /dev/null"
+        if password:
+            check("Mit Passwort: kein automatisches Anmelden", vm.sh(desktop)[0] != 0)
+            vm.type(password)
+            vm.key("ret")
+        ok = vm.wait_for(desktop, 180)
+        check("Desktop erscheint (%s)" % ("Passwort" if password else "ohne Anmeldung"), ok)
+        time.sleep(75)
+        vm.photo("desktop")
+        field = vm.sh("getent shadow test | cut -d: -f2 | wc -c")[1].strip()
+        if password:
+            check("Passwort ist gesetzt", field != "1")
+        else:
+            check("Passwortfeld ist leer", field == "1", field)
+        check("Rechnername SyZ-PC", vm.sh("hostname")[1].strip() == "SyZ-PC")
+        check("Name SyZ OS", 'NAME="SyZ OS"' in vm.sh("cat /etc/os-release")[1])
+        vm.sh("systemctl --failed --no-legend")
+        vm.sh("ls /etc/sddm.conf.d /etc/sddm.conf; cat /etc/sddm.conf /etc/sddm.conf.d/*.conf")
+        vm.sh("ls /usr/share/wallpapers; ls /home/test/Desktop; cat /etc/apt/sources.list")
+        vm.sh("cat /sys/block/sda/queue/rotational; udevadm test /sys/block/sda 2>&1 | grep -i hdparm")
+        if uefi:
+            text = vm.sh("efibootmgr")[1]
+            check("UEFI-Eintrag heisst SyZ OS", re.search(r"Boot\w{4}\*? SyZ OS", text)
+                  and not re.search(r"Boot\w{4}\*? debian\b", text))
+        vm.sh("sleep 5; " + user + "wpctl status")
+        text = vm.sh(user + "wpctl inspect @DEFAULT_AUDIO_SINK@")[1]
+        check("Ton: Stereo-Ausgang ist Standard", "analog-stereo" in text)
+        text = vm.sh(user + "wpctl get-volume @DEFAULT_AUDIO_SINK@")[1]
+        check("Ton: nicht stumm", "Volume" in text and "MUTED" not in text, text)
+
+        # Systemaenderung bestaetigen
+        vm.sh(start + "--unit=syz-frage pkexec touch /root/bestaetigt")
+        asked = vm.see("OK", "Passwort", "Authentifizierung", "Legitimierung", timeout=40)
+        time.sleep(2)
+        vm.photo("rueckfrage-systemaenderung")
+        check("Systemaenderung fragt nach", asked)
+        if password:
+            vm.type(password)
+            vm.key("ret")
+        else:
+            vm.click("OK")
+        time.sleep(6)
+        check("Systemaenderung nach Bestaetigung ausgefuehrt", vm.sh("test -e /root/bestaetigt")[0] == 0)
+        vm.photo("nach-bestaetigung")
+        if not password:
+            check("Verwaltungsbefehl ohne Passwort", vm.sh("su test -c 'sudo -n true'")[0] == 0)
+
+        # Menue, Systeminformationen, Store
+        vm.key("meta_l")
+        time.sleep(5)
+        vm.photo("menue")
+        vm.key("esc")
+        vm.sh(start + "--unit=syz-info kinfocenter")
+        time.sleep(12)
+        vm.photo("systeminfo")
+        vm.sh(user + "systemctl --user stop syz-info")
+        vm.sh(start + "--unit=syz-laden syz-store")
+        time.sleep(10)
+        vm.photo("store")
+        vm.sh(user + "systemctl --user stop syz-laden")
+
+        # Sperren von Hand und wieder entsperren
+        vm.sh("loginctl lock-sessions")
+        time.sleep(10)
+        vm.key("shift")
+        time.sleep(3)
+        vm.photo("gesperrt")
+        if password:
+            vm.type(password)
+        vm.key("ret")
+        time.sleep(8)
+        vm.photo("entsperrt")
+        check("Entsperren klappt", vm.sh("pgrep -u test -f kscreenlocker_greet")[0] != 0)
+
+        if not password:
+            log("16 Minuten ohne Eingabe")
+            time.sleep(960)
+            picture = vm.photo("nach-16-minuten")
+            mean = float(subprocess.run(["convert", picture, "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"],
+                                        capture_output=True, text=True).stdout or 0)
+            check("Nach 16 Minuten: Bildschirm an", mean > 0.02, str(mean))
+            check("Nach 16 Minuten: nicht gesperrt", vm.sh("pgrep -u test -f kscreenlocker_greet")[0] != 0)
+            vm.sh("journalctl -b | grep -iE 'suspend|sleep|dpms' | tail -n 20")
+
+        # Zweiter Start: direkt wieder da
+        vm.serial.sendall(b"systemctl reboot\n")
+        time.sleep(40)
+        vm.wait_shell(300)
+        time.sleep(40)
+        vm.photo("zweiter-start")
+        if not password:
+            check("Zweiter Start ohne Anmeldung", vm.wait_for(desktop, 120))
+        if uefi:
+            check("UEFI startet nach Umbenennen weiter", "SyZ OS" in vm.sh("efibootmgr")[1])
+    finally:
+        vm.stop(clean_shutdown=True)
+
+
+# ---------- Stick-Betrieb mit Internet ----------
+def live():
+    audio = ["-audiodev", "none,id=ton", "-device", "intel-hda", "-device", "hda-duplex,audiodev=ton",
+             "-device", "usb-audio,id=headset,audiodev=ton"]
+    vm = VM("live", cdrom=True, kernel=True, network=True, extra=audio, memory=12288)
+    user = session("syz")
+    start = user + "systemd-run --user --quiet "
+    try:
+        if not vm.wait_shell():
+            raise Abort("Das Live-System startet nicht.")
+        vm.see("installieren", timeout=300)
+        time.sleep(40)
+        vm.photo("desktop")
+        vm.sh(user + "wpctl status")
+        text = vm.sh(user + "wpctl inspect @DEFAULT_AUDIO_SINK@")[1]
+        check("Ton: USB-Kopfhoerer hat Vorrang", "alsa_output.usb" in text)
+        vm.command("device_del", id="headset")
+        time.sleep(10)
+        text = vm.sh(user + "wpctl inspect @DEFAULT_AUDIO_SINK@")[1]
+        check("Ton: nach Abziehen Stereo-Ausgang", "analog-stereo" in text and "alsa_output.pci" in text)
+        text = vm.sh(user + "wpctl get-volume @DEFAULT_AUDIO_SINK@")[1]
+        check("Ton: nicht stumm", "MUTED" not in text, text)
+        vm.sh("grep -r . /etc/wireplumber/wireplumber.conf.d/ | head -n 5; journalctl -b | grep -i wireplumber | tail -n 15")
+        if not vm.wait_for("ping -c1 -W2 dl.flathub.org > /dev/null || wget -q --spider https://dl.flathub.org/repo/flathub.flatpakrepo", 120):
+            check("Internet im Testlauf", False)
+
+        # Store in der Oberflaeche: ein Balken, Teile, Abbrechen
+        vm.sh(start + "--unit=syz-laden syz-store")
+        vm.see("Firefox", timeout=60)
+        time.sleep(5)
+        vm.photo("store")
+        vm.click("Installieren", which=0, minx=250)
+        shown = vm.see("Teil", timeout=120, pause=2)
+        vm.photo("store-laeuft")
+        check("Store zeigt Teile und Prozent", shown)
+        vm.click("Abbrechen", timeout=30)
+        time.sleep(12)
+        vm.photo("store-abgebrochen")
+        check("Store: Abbrechen beendet die Installation", vm.sh("pgrep -f syz-flatpak")[0] != 0)
+        check("Store: keine Fehlermeldung nach Abbruch", not vm.find("fehlgeschlagen")[0])
+        vm.sh(user + "systemctl --user stop syz-laden")
+
+        flatpak = start + "--wait --pipe /usr/local/bin/syz-flatpak "
+        code, text = vm.sh("(sleep 6; echo cancel; sleep 20) | " + flatpak + "org.gimp.GIMP", timeout=200)
+        check("Flathub: Abbruch meldet Abbruch", code == 3, str(code))
+        code, text = vm.sh(flatpak + "org.gnome.Calculator < /dev/null > /tmp/rechner.txt 2>&1; r=$?; tail -n 5 /tmp/rechner.txt; (exit $r)", timeout=1000)
+        text = vm.sh("cat /tmp/rechner.txt", show=False)[1]
+        values = [int(m.group(1)) for m in re.finditer(r"^SYZ \d+ \d+ (\d+)", text, re.M)]
+        log("Fortschritt:", values[:5], "...", values[-5:], len(values))
+        check("Flathub: Installation klappt", code == 0, str(code))
+        check("Flathub: ein Balken, nur vorwaerts bis 100", values and values == sorted(values) and values[-1] == 100)
+
+        code, text = vm.sh("(sleep 1; echo cancel; sleep 20) | /usr/local/sbin/syz-epic install", timeout=400)
+        check("Epic: Abbruch beim Download", code == 3 or "SYZ-NOCANCEL" in text, str(code))
+        code, text = vm.sh("/usr/local/sbin/syz-epic install < /dev/null > /tmp/epic.txt 2>&1; r=$?; grep -E '^SYZ' /tmp/epic.txt | tail -n 5; tail -n 8 /tmp/epic.txt; (exit $r)", timeout=900)
+        check("Epic: Installation klappt", code == 0, str(code))
+        check("Epic: Programm vorhanden", vm.sh("test -x /usr/bin/EpicGamesLauncher")[0] == 0)
+        check("Epic: Aktualisierung laeuft durch", vm.sh("/usr/local/sbin/syz-epic update; r=$?; cat /var/lib/syz/epic.tag; (exit $r)", timeout=300)[0] == 0)
+        vm.sh("systemctl list-timers --no-pager | grep -E 'epic|flatpak'")
+        vm.sh(start + "--unit=syz-laden2 syz-store")
+        vm.see("Firefox", timeout=60)
+        vm.click("Spiele", which=0, minx=250)
+        time.sleep(4)
+        vm.photo("store-spiele")
+    finally:
+        vm.stop()
+
+
+def main():
+    try:
+        extract_kernel()
+        if MODE == "live":
+            live()
+        else:
+            uefi = MODE == "uefi"
+            password = PASSWORD if uefi else ""
+            disk = install(uefi, password)
+            inspect_disk(disk, uefi)
+            installed(disk, uefi, password)
+    except (Abort, subprocess.CalledProcessError, OSError, ValueError, IndexError) as error:
+        check("Testlauf vollstaendig", False, repr(error))
+    log("===== Ergebnis", MODE)
+    for name, ok in results:
+        print("OK    " if ok else "FEHLER", name)
+    return 0 if results and all(ok for _, ok in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
