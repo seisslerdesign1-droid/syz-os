@@ -1,0 +1,32 @@
+name: SyZ OS bauen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [build.sh, logo.svg, .github/workflows/build.yml]
+permissions:
+  contents: write
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - name: Platz schaffen
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL && df -h .
+      - name: ISO bauen
+        run: docker run --rm --privileged -v "$PWD:/work" debian:trixie bash /work/build.sh
+      - name: In Teile aufteilen
+        run: |
+          sudo chown -R "$USER" out
+          cd out
+          sha256sum syz-os.iso > pruefsumme.txt
+          ls -l syz-os.iso
+          split -b 1900M -d syz-os.iso syz-os.iso.teil
+          rm syz-os.iso
+          LISTE=$(ls syz-os.iso.teil* | paste -sd+)
+          printf '@echo off\r\ncd /d "%%~dp0"\r\ncopy /b %s syz-os.iso\r\necho Fertig: syz-os.iso\r\npause\r\n' "$LISTE" > zusammenfuegen.bat
+      - name: Download bereitstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" out/* --title "SyZ OS Test ${{ github.run_number }}" --notes "Alle Dateien in einen Ordner laden, zusammenfuegen.bat starten, die entstandene syz-os.iso mit Rufus auf den USB-Stick schreiben."
