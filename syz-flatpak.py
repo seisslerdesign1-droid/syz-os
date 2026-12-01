@@ -30,8 +30,9 @@ def overall(sizes, done, percent):
 
 
 class Job:
-    def __init__(self):
+    def __init__(self, cancellable=None):
         self.sizes, self.started, self.total = [], 0, 0
+        self.cancellable = cancellable
 
     def say(self, percent):
         count = max(len(self.sizes), self.started, 1)
@@ -55,8 +56,12 @@ class Job:
 
     def failed(self, transaction, operation, error, details):
         print(error.message, flush=True)
-        # Nebensachen (zum Beispiel Sprachpakete) duerfen fehlschlagen
-        return bool(details & Flatpak.TransactionErrorDetails.NON_FATAL)
+        if self.cancellable is not None and self.cancellable.is_cancelled():
+            return False
+        # Nebensachen (Sprachpakete, Grafik-Zusaetze) duerfen fehlschlagen, das Programm selbst nicht.
+        # "details" kommt in Python nicht brauchbar an, deshalb entscheidet die Art des Teils.
+        # Fehlt eine noetige Laufzeit, meldet Flatpak danach auch beim Programm einen Fehler.
+        return not operation.get_ref().startswith("app/")
 
 
 def listen(cancellable):
@@ -78,7 +83,7 @@ def main():
         return 1
     cancellable = Gio.Cancellable()
     threading.Thread(target=listen, args=(cancellable,), daemon=True).start()
-    job = Job()
+    job = Job(cancellable)
     try:
         installation = Flatpak.Installation.new_system(cancellable)
         transaction = Flatpak.Transaction.new_for_installation(installation, cancellable)
