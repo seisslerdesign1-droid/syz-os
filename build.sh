@@ -293,6 +293,15 @@ printf '[Desktop Entry]\nHidden=true\n' > $INC/etc/skel/.config/autostart/org.kd
 printf '[Manager]\nDefaultTimeoutStopSec=10s\n' > $INC/etc/systemd/system.conf.d/syz.conf
 printf 'GRUB_TIMEOUT=0\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_CMDLINE_LINUX_DEFAULT="quiet splash"\n' > $INC/etc/default/grub.d/90-syz.cfg
 
+# Taskmanager: Strg+Alt+Entf und Strg+Umschalt+Esc
+cat > $INC/etc/skel/.config/kglobalshortcutsrc <<'EOF'
+[ksmserver]
+Log Out=none,Ctrl+Alt+Del,Show Logout Screen
+
+[services][org.kde.plasma-systemmonitor.desktop]
+_launch=Ctrl+Shift+Esc\tCtrl+Alt+Del\tMeta+Esc
+EOF
+
 # Ordner
 cat > $INC/etc/skel/.config/user-dirs.dirs <<'EOF'
 XDG_DESKTOP_DIR="$HOME/Desktop"
@@ -424,7 +433,7 @@ systemctl enable syz-stick.service syz-flatpak-update.timer
 
 # Pruefen, ob alle Programme da sind, die der Store startet
 command -v kioclient
-for f in /usr/share/applications/thunderbird.desktop /usr/share/applications/vlc.desktop; do
+for f in /usr/share/applications/thunderbird.desktop /usr/share/applications/vlc.desktop /usr/share/applications/org.kde.plasma-systemmonitor.desktop; do
   test -f $f || { echo "FEHLT: $f"; ls /usr/share/applications; exit 1; }
 done
 
