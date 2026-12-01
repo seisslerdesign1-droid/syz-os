@@ -1,0 +1,32 @@
+name: Pruefen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/pruefen.yml]
+jobs:
+  info:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Dateien ansehen
+        run: |
+          cat > i.sh <<'EOF'
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -qq -y --no-install-recommends calamares calamares-settings-debian polkitd pkexec sddm wireplumber > /dev/null 2>&1
+          show() { echo; echo "########## $1"; grep -vE '^[[:space:]]*(#|$)' "$1"; }
+          dpkg -L calamares-settings-debian | grep -vE '/(locale|lang)/|\.png$|\.svg$'
+          show /etc/calamares/settings.conf
+          for f in /etc/calamares/modules/*.conf /etc/calamares/branding/debian/branding.desc; do show $f; done
+          for f in $(dpkg -L calamares-settings-debian | grep -E '/helpers/|/sbin/|/bin/|\.desktop$|polkit|\.rules$'); do [ -f $f ] && { echo; echo "########## $f"; cat $f; }; done
+          show /etc/pam.d/common-auth
+          show /etc/pam.d/sddm
+          cat /usr/lib/pam.d/polkit-1
+          for m in users displaymanager shellprocess bootloader packages; do echo "== $m"; ls /usr/lib/x86_64-linux-gnu/calamares/modules/$m; done
+          apt-cache policy calamares wireplumber | head
+          ls /usr/share/wireplumber/scripts/default-nodes /usr/share/wireplumber/wireplumber.conf.d* 2>/dev/null
+          cat /usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua /usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua 2>/dev/null
+          grep -n -B3 -A25 'priority.session' /usr/share/wireplumber/scripts/monitors/alsa.lua
+          EOF
+          sed -i 's/^          //' i.sh
+          docker run --rm -v "$PWD:/w" debian:trixie bash /w/i.sh
