@@ -1,0 +1,57 @@
+name: SyZ OS pruefen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [install-test.py, .github/workflows/test.yml]
+  workflow_run:
+    workflows: [SyZ OS bauen]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  pc:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        art: [bios, uefi, live, start]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Werkzeuge
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf imagemagick tesseract-ocr tesseract-ocr-deu xorriso
+          sudo chmod 666 /dev/kvm
+      - name: Neuestes ISO holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir iso out
+          gh release download --dir iso --pattern 'syz-os.iso.teil*' --pattern pruefsumme.txt
+          cd iso
+          cat syz-os.iso.teil* > syz-os.iso
+          rm syz-os.iso.teil*
+          sha256sum -c pruefsumme.txt
+      - name: Testen
+        run: |
+          if [ "${{ matrix.art }}" = start ]; then
+            sudo python3 boot-test.py iso/syz-os.iso out
+          else
+            sudo python3 install-test.py iso/syz-os.iso out "${{ matrix.art }}"
+          fi
+      - name: Bilder bereitstellen
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo chown -R "$USER" out
+          cd out
+          ls ./*.png || exit 0
+          montage -label '%f' -pointsize 20 -tile 3x -geometry 640x400+6+6 ./*.png "uebersicht-${{ matrix.art }}.jpg"
+          gh release view pruefung > /dev/null 2>&1 || gh release create pruefung --prerelease --title "Testbilder (nicht herunterladen)" --notes "Bildschirmfotos der automatischen Pruefung." || true
+          sleep 5
+          gh release upload pruefung ./*.png ./*.jpg --clobber
