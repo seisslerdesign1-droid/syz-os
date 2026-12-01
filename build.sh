@@ -302,6 +302,50 @@ Log Out=none,Ctrl+Alt+Del,Show Logout Screen
 _launch=Ctrl+Shift+Esc\tCtrl+Alt+Del\tMeta+Esc
 EOF
 
+# Ladebild nach der Anmeldung: wie der Startbildschirm, nur mit SyZ-Logo
+SPLASH=$INC/usr/share/plasma/look-and-feel/de.syz.splash
+mkdir -p $SPLASH/contents/splash
+printf '{"KPackageStructure": "Plasma/LookAndFeel", "KPlugin": {"Id": "de.syz.splash", "Name": "SyZ"}, "X-Plasma-APIVersion": "2"}\n' > $SPLASH/metadata.json
+cat > $SPLASH/contents/splash/Splash.qml <<'EOF'
+import QtQuick
+
+Rectangle {
+    color: "black"
+    property int stage
+
+    Image {
+        id: logo
+        anchors.centerIn: parent
+        source: "file:///usr/share/syz/logo.png"
+    }
+    Canvas {
+        width: 32
+        height: 32
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: logo.bottom
+        anchors.topMargin: 16
+        onPaint: {
+            var c = getContext("2d");
+            c.strokeStyle = "white";
+            c.lineWidth = 3;
+            c.beginPath();
+            c.arc(16, 16, 13, 0, 4.5);
+            c.stroke();
+        }
+        RotationAnimator on rotation {
+            from: 0
+            to: 360
+            duration: 1000
+            loops: Animation.Infinite
+            running: true
+        }
+    }
+}
+EOF
+printf '[KSplash]\nEngine=KSplashQML\nTheme=de.syz.splash\n' | tee $INC/etc/skel/.config/ksplashrc > $INC/etc/xdg/ksplashrc
+# Kein Begruessungsfenster von KDE
+printf '[General]\nLiveEnvironment=false\nLastSeenVersion=6.99.0\nShowUpdatePage=false\n' | tee $INC/etc/skel/.config/plasma-welcomerc > $INC/etc/xdg/plasma-welcomerc
+
 # Ordner
 cat > $INC/etc/skel/.config/user-dirs.dirs <<'EOF'
 XDG_DESKTOP_DIR="$HOME/Desktop"
@@ -377,6 +421,8 @@ done
 sleep 8
 plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 plasma-apply-colorscheme BreezeDark
+kwriteconfig6 --file ksplashrc --group KSplash --key Engine KSplashQML
+kwriteconfig6 --file ksplashrc --group KSplash --key Theme de.syz.splash
 plasma-apply-colorscheme --accent-color '#2dd4bf'
 plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
 # Taskleiste: Menueknopf und Symbole in der Mitte, Uhr und Statussymbole rechts
@@ -426,6 +472,13 @@ systemctl enable systemd-timesyncd
 
 # Grafik fuer 32-Bit-Spiele
 apt-get install -y mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 libgl1:i386 libvulkan1:i386
+
+# KDE-Begruessungsfenster entfernen, wenn dabei nichts anderes verschwindet
+if [ "$(apt-get purge --simulate plasma-welcome | grep -cE '^(Purg|Remv) ')" = 1 ]; then
+  apt-get purge -y plasma-welcome
+else
+  apt-get purge --simulate plasma-welcome | grep -E '^(Purg|Remv) ' || true
+fi
 
 # Stick-Betrieb und Updates
 chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic
