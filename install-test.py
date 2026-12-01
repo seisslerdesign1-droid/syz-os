@@ -24,6 +24,7 @@ CMDLINE = ("boot=live components quiet splash locales=de_DE.UTF-8 keyboard-layou
            "username=syz user-fullname=SyZ systemd.debug_shell=ttyS0")
 PASSWORD = "geheim12"
 results = []
+BOOT_ISO = [ISO]
 
 
 def log(*words):
@@ -62,11 +63,14 @@ class VM:
         if disk:
             command += ["-drive", "if=none,id=hd,format=qcow2,file=" + disk,
                         "-device", "ide-hd,drive=hd,rotation_rate=7200,bootindex=%d" % (2 if cdrom else 1)]
-        if cdrom:
-            command += ["-cdrom", ISO]
+        if cdrom and uefi:
+            command += ["-drive", "if=none,id=cd,media=cdrom,readonly=on,format=raw,file=" + BOOT_ISO[0],
+                        "-device", "ide-cd,drive=cd,bootindex=1"]
+        elif cdrom:
+            command += ["-cdrom", BOOT_ISO[0]]
         if kernel:
             command += ["-kernel", WORK + "/vmlinuz", "-initrd", WORK + "/initrd.img", "-append", CMDLINE]
-        elif cdrom:
+        elif cdrom and not uefi:
             command += ["-boot", "d"]
         self.process = subprocess.Popen(command + list(extra))
         self.qmp = self.connect(qmp)
@@ -138,6 +142,8 @@ class VM:
             self.serial.sendall(b"stty -echo; export PS1= PAGER=cat SYSTEMD_PAGER=\n")
             if self.sh("true", timeout=10, show=False)[0] == 0:
                 return True
+        log("Ausgabe der Konsole:", repr(self.buffer[-3000:]))
+        self.photo("keine-konsole")
         return False
 
     def wait_for(self, command, timeout=300, pause=5):
@@ -239,6 +245,37 @@ class VM:
         self.move(width - 4, height / 2, width, height)
         time.sleep(1.5)
 
+    def press_button(self, color, minx=0, timeout=60):
+        """Klickt den obersten gefuellten Knopf in dieser Farbe (die Texterkennung liest darauf nichts)."""
+        picture = WORK + "/knopf.png"
+        end = time.time() + timeout
+        while True:
+            self.command("screendump", filename=picture, format="png")
+            out = subprocess.run(["convert", picture, "-alpha", "off", "-fuzz", "8%", "-fill", "black", "+opaque", color,
+                                  "-fill", "white", "+opaque", "black", "-define", "connected-components:verbose=true",
+                                  "-connected-components", "8", "null:"], capture_output=True, text=True).stdout
+            found = []
+            for m in re.finditer(r"(\d+)x(\d+)\+(\d+)\+(\d+) \S+ (\d+) \S*255", out):
+                w, h, x, y, area = (int(v) for v in m.groups())
+                if 80 <= w <= 260 and 25 <= h <= 60 and area >= w * h / 2 and x >= minx:
+                    found.append((y, x, x + w / 2, y + h / 2))
+            if found:
+                break
+            if time.time() > end:
+                self.photo("kein-knopf")
+                raise Abort("Auf dem Bildschirm fehlt der Knopf in " + color)
+            time.sleep(4)
+        _, _, x, y = min(found)
+        size = subprocess.run(["identify", "-format", "%w %h", picture], capture_output=True, text=True).stdout.split()
+        width, height = int(size[0]), int(size[1])
+        log("Knopf", int(x), int(y))
+        self.move(x, y, width, height)
+        self.button(True)
+        self.button(False)
+        time.sleep(0.5)
+        self.move(width - 4, height / 2, width, height)
+        time.sleep(1.5)
+
     def key(self, *keys):
         self.command("send-key", keys=[{"type": "qcode", "data": k} for k in keys])
         time.sleep(0.25)
@@ -279,11 +316,37 @@ def extract_kernel():
         os.chmod(WORK + "/" + target, 0o644)
 
 
+def uefi_iso():
+    """Kopie des ISOs mit Testkonsole: UEFI startet dann ganz normal ueber das Startmenue des ISOs."""
+    listing = subprocess.run(["xorriso", "-indev", ISO, "-find", "/boot/grub", "-name", "*.cfg"],
+                             capture_output=True, text=True).stdout
+    changes = []
+    for number, name in enumerate(re.findall(r"^'(/boot/grub/[^']+)'", listing, re.M)):
+        local = "%s/grub-%d.cfg" % (WORK, number)
+        run("xorriso", "-osirrox", "on", "-indev", ISO, "-extract", name, local)
+        os.chmod(local, 0o644)
+        with open(local) as f:
+            text = f.read()
+        new = re.sub(r"(?m)^(\s*linux(?:efi)?\s+\S*vmlinuz\S*.*)$", r"\1 systemd.debug_shell=ttyS0", text)
+        if new != text:
+            log("Testkonsole eingetragen in", name)
+            with open(local, "w") as f:
+                f.write(new)
+            changes += ["-map", local, name]
+    if not changes:
+        raise Abort("Kein Starteintrag im ISO gefunden: " + listing)
+    target = WORK + "/test.iso"
+    run("xorriso", "-indev", ISO, "-outdev", target, *changes, "-boot_image", "any", "replay")
+    BOOT_ISO[0] = target
+
+
 # ---------- Installation ----------
 def install(uefi, password):
     disk = WORK + "/platte.qcow2"
     run("qemu-img", "create", "-q", "-f", "qcow2", disk, "30G")
-    vm = VM(MODE + "-installation", disk=disk, cdrom=True, kernel=True, network=False, uefi=uefi)
+    if uefi:
+        uefi_iso()
+    vm = VM(MODE + "-installation", disk=disk, cdrom=True, kernel=not uefi, network=False, uefi=uefi)
     try:
         if not vm.wait_shell():
             raise Abort("Das Live-System startet nicht.")
@@ -524,6 +587,8 @@ def live():
         vm.see("installieren", timeout=300)
         time.sleep(40)
         vm.photo("desktop")
+        text = vm.sh("ls -l /etc/os-release /usr/lib/os-release; cat /etc/os-release; dpkg-query -W base-files")[1]
+        check("Name SyZ OS im Stick-Betrieb", 'NAME="SyZ OS"' in text and "Debian GNU" not in text)
         vm.sh(user + "wpctl status")
         text = vm.sh(user + "wpctl inspect @DEFAULT_AUDIO_SINK@")[1]
         check("Ton: USB-Kopfhoerer hat Vorrang", "alsa_output.usb" in text)
@@ -542,7 +607,7 @@ def live():
         vm.see("Firefox", timeout=60)
         time.sleep(5)
         vm.photo("store")
-        vm.click("Installieren", which=0, minx=250)
+        vm.press_button("#2dd4bf", minx=250)
         shown = vm.see("Teil", timeout=120, pause=2)
         vm.photo("store-laeuft")
         check("Store zeigt Teile und Prozent", shown)
