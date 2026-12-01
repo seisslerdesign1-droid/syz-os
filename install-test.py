@@ -497,6 +497,7 @@ def installed(disk, uefi, password):
         check("Chrome wird gleich nach dem Start geladen", "OnBootSec=10s" in vm.sh("systemctl cat syz-chrome.timer")[1])
         check("Druck-Taste startet Spectacle", "Print" in vm.sh("grep -A1 spectacle /etc/skel/.config/kglobalshortcutsrc /home/test/.config/kglobalshortcutsrc")[1])
         check("PDF-Viewer: Selbsttest", "SELFTEST OK" in vm.sh("QT_QPA_PLATFORM=offscreen python3 /usr/local/bin/syz-pdf --selftest /tmp/pdftest 2>&1 | tail -n 5", 180)[1])
+        check("Bildschirm geht nie aus (Energie-Einstellung kommt an)", "TurnOffDisplayWhenIdle=false" in vm.sh("kreadconfig6 --file powerdevilrc --group AC --group Display --key TurnOffDisplayWhenIdle; cat /home/test/.config/powerdevilrc /etc/xdg/powerdevilrc 2>&1")[1] and "TurnOffDisplayWhenIdle=true" not in vm.sh("cat /home/test/.config/powerdevilrc /etc/xdg/powerdevilrc 2>&1")[1])
         check("PDF-Viewer ist Standard fuer PDF", "syz-pdf.desktop" in vm.sh("grep application/pdf /etc/xdg/mimeapps.list")[1])
         vm.sh("python3 /usr/local/sbin/syz-mo; grep -l -a 'Uninstall or Manage Add-Ons' /usr/share/locale/de/LC_MESSAGES/*.mo; grep -c -a 'Erweiterungen verwalten' /usr/share/locale/de/LC_MESSAGES/libkicker.mo")
         vm.sh("ls /usr/bin/plasma-discover*; head -n 5 /usr/bin/plasma-discover")
