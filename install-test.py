@@ -389,6 +389,7 @@ def install(uefi, password):
         vm.click("Weiter")
         time.sleep(5)
         vm.photo("uebersicht")
+        check("Installation: Zeitzone Berlin, deutsche Formate", vm.find("Berlin")[0] and not vm.find("American")[0])
         vm.click("Installieren")
         time.sleep(3)
         vm.photo("rueckfrage")
@@ -482,6 +483,9 @@ def installed(disk, uefi, password):
         else:
             check("Passwortfeld ist leer", field == "1", field)
         check("Rechnername SyZ-PC", vm.sh("hostname")[1].strip() == "SyZ-PC")
+        text = vm.sh("cat /etc/timezone; cat /etc/default/locale; " + user + "date; " + user + "locale")[1]
+        check("Zeitzone Berlin, Sprache und Formate deutsch", "Europe/Berlin" in text and "LANG=de_DE" in text
+              and "LC_TIME=\"en_US" not in text and "LC_TIME=en_US" not in text, text)
         check("Name SyZ OS", 'NAME="SyZ OS"' in vm.sh("cat /etc/os-release")[1])
         vm.sh("systemctl --failed --no-legend")
         vm.sh("ls /etc/sddm.conf.d /etc/sddm.conf; cat /etc/sddm.conf /etc/sddm.conf.d/*.conf")
@@ -498,16 +502,22 @@ def installed(disk, uefi, password):
         check("Ton: nicht stumm", "Volume" in text and "MUTED" not in text, text)
 
         # Systemaenderung bestaetigen
+        vm.sh("rm -f /root/bestaetigt")
         vm.sh(start + "--unit=syz-frage pkexec touch /root/bestaetigt")
         asked = vm.see("OK", "Passwort", "Authentifizierung", "Legitimierung", timeout=40)
         time.sleep(2)
         vm.photo("rueckfrage-systemaenderung")
         check("Systemaenderung fragt nach", asked)
-        if password:
-            vm.type(password)
-            vm.key("ret")
-        else:
-            vm.click("OK")
+        check("Vor der Bestaetigung ist nichts geaendert", vm.sh("test -e /root/bestaetigt")[0] != 0)
+        try:
+            if password:
+                vm.type(password)
+                vm.key("ret")
+            else:
+                vm.click("OK", timeout=20)
+        except Abort as error:
+            log("Kein Klick moeglich:", error)
+            vm.sh("journalctl -b | grep -iE 'polkit|pkexec|pam_exec' | tail -n 20; cat /etc/pam.d/polkit-1")
         time.sleep(6)
         check("Systemaenderung nach Bestaetigung ausgefuehrt", vm.sh("test -e /root/bestaetigt")[0] == 0)
         vm.photo("nach-bestaetigung")
