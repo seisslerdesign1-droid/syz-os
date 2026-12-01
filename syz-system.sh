@@ -402,10 +402,11 @@ BRAND=/etc/calamares/branding/debian
 test -f $BRAND/branding.desc
 cp $SRCI/branding.desc $SRCI/show.qml $SRCI/syz.png $SRCI/welcome.png $BRAND/
 python3 - <<'PY'
+import os
 import re
 def edit(name, drop, add):
     path = "/etc/calamares/modules/" + name
-    text = open(path).read()
+    text = open(path).read() if os.path.exists(path) else ""
     for key in drop:
         # Schluessel samt eingerueckten Folgezeilen entfernen
         text = re.sub(r"(?m)^%s:.*\n(?:(?:[ \t]+.*|[ \t]*)\n)*" % key, "", text.rstrip("\n") + "\n")
