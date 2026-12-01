@@ -7,14 +7,14 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 sed -i 's/^Components: .*/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
 dpkg --add-architecture i386
 apt-get update
-apt-get install -y live-build librsvg2-bin wget ca-certificates
+apt-get install -y live-build librsvg2-bin wget ca-certificates python3-pyqt6 fonts-noto-core
 
 PACKAGES="
 kde-plasma-desktop sddm sddm-theme-breeze plasma-nm plasma-pa powerdevil bluedevil kscreen
 plasma-systemmonitor plasma-firewall ufw plasma-discover plasma-discover-backend-flatpak
 plasma-discover-backend-fwupd flatpak fwupd xdg-desktop-portal-kde xdg-user-dirs
 dolphin konsole kate kcalc gwenview kde-spectacle okular ark partitionmanager kinfocenter
-firefox-esr firefox-esr-l10n-de thunderbird thunderbird-l10n-de vlc timeshift
+thunderbird thunderbird-l10n-de vlc timeshift
 unattended-upgrades network-manager wpasupplicant wireless-regdb bluez usb-modeswitch
 udisks2 ntfs-3g exfatprogs dosfstools
 print-manager cups system-config-printer printer-driver-all ipp-usb sane-airscan simple-scan
@@ -25,7 +25,7 @@ firmware-linux firmware-linux-nonfree firmware-misc-nonfree firmware-amd-graphic
 firmware-intel-graphics firmware-intel-misc firmware-intel-sound firmware-sof-signed
 firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
 intel-microcode amd64-microcode mesa-vulkan-drivers mesa-va-drivers intel-media-va-driver
-xserver-xorg-video-all
+xserver-xorg-video-all python3-pyqt6 steam-devices kdialog wget
 "
 
 MISSING=""
@@ -83,6 +83,94 @@ rsvg-convert /tmp/wallpaper.svg -o $INC/usr/share/wallpapers/syz/wallpaper.png
 # Appstore: Flathub
 wget -O $INC/etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
 
+# SyZ Store: Programm, Symbole, Selbsttest
+ICONDIR=$INC/usr/share/syz/store-icons
+mkdir -p $ICONDIR
+install -m 755 "$SRC/syz-store.py" $INC/usr/local/bin/syz-store
+IDS=$(cd "$SRC" && python3 -B -c 'import runpy; print(" ".join(a[0] for a in runpy.run_path("syz-store.py", run_name="x")["APPS"] if "." in a[0]))')
+BAD=""
+for id in $IDS; do
+  if ! wget -q -O /tmp/app.json "https://flathub.org/api/v2/appstream/$id"; then
+    BAD="$BAD $id"
+    continue
+  fi
+  URL=$(python3 -c 'import json; print(json.load(open("/tmp/app.json")).get("icon") or "")')
+  if [ -n "$URL" ]; then
+    wget -q -O "$ICONDIR/$id.png" "$URL" || rm -f "$ICONDIR/$id.png"
+  fi
+done
+if [ -n "$BAD" ]; then
+  echo "NICHT BEI FLATHUB:$BAD"
+  exit 1
+fi
+SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
+cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=SyZ Store
+Comment=Programme mit einem Klick installieren
+Icon=syz-store
+Exec=/usr/local/bin/syz-store
+Categories=System;
+EOF
+cp $INC/usr/share/applications/syz-store.desktop $INC/etc/skel/Desktop/syz-store.desktop
+cat > $INC/usr/share/icons/hicolor/scalable/apps/syz-store.svg <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d9488"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#g)"/><path d="M34 48h60l-6 58H40zM48 48V40a16 16 0 0 1 32 0v8" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+EOF
+# Suche im Menue: nur Programme und Einstellungen anzeigen
+echo '[Plugins]' > $INC/etc/xdg/krunnerrc
+for r in baloosearch browserhistory browsertabs calculator locations unitconverter windows krunner_appstream krunner_bookmarksrunner krunner_charrunner krunner_dictionary krunner_kill krunner_placesrunner krunner_powerdevil krunner_recentdocuments krunner_sessions krunner_shell krunner_spellcheck krunner_webshortcuts; do
+  echo "$r""Enabled=false" >> $INC/etc/xdg/krunnerrc
+done
+
+# Google Chrome: wird beim ersten Start mit Internet direkt von Google geladen
+mkdir -p $INC/usr/local/sbin $INC/etc/systemd/system
+cat > $INC/usr/local/sbin/syz-chrome <<'EOF'
+#!/bin/sh
+set -e
+export DEBIAN_FRONTEND=noninteractive
+DEB=/var/tmp/google-chrome.deb
+wget -q -O $DEB https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+apt-get update
+apt-get install -y $DEB
+rm -f $DEB
+EOF
+cat > $INC/etc/systemd/system/syz-chrome.service <<'EOF'
+[Unit]
+Description=Google Chrome einrichten
+ConditionPathExists=!/usr/bin/google-chrome-stable
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-chrome
+EOF
+cat > $INC/etc/systemd/system/syz-chrome.timer <<'EOF'
+[Unit]
+Description=Google Chrome einrichten, sobald Internet da ist
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=45s
+[Install]
+WantedBy=timers.target
+EOF
+cat > $INC/usr/local/bin/syz-chrome-open <<'EOF'
+#!/bin/sh
+if [ -x /usr/bin/google-chrome-stable ]; then
+  exec /usr/bin/google-chrome-stable "$@"
+fi
+exec kdialog --title "Google Chrome" --msgbox "Google Chrome wird noch eingerichtet. Bitte mit dem Internet verbinden und in ein paar Minuten noch einmal öffnen."
+EOF
+cat > $INC/usr/share/applications/syz-chrome.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Google Chrome
+Icon=/usr/share/syz/store-icons/com.google.Chrome.png
+Exec=/usr/local/bin/syz-chrome-open %U
+StartupWMClass=Google-chrome
+NoDisplay=true
+EOF
+cp $INC/usr/share/applications/syz-chrome.desktop $INC/etc/skel/Desktop/google-chrome.desktop
+sed -i '/^NoDisplay=/d' $INC/etc/skel/Desktop/google-chrome.desktop
+
 # Ordner
 cat > $INC/etc/skel/.config/user-dirs.dirs <<'EOF'
 XDG_DESKTOP_DIR="$HOME/Desktop"
@@ -103,6 +191,14 @@ Name=Arbeitsplatz
 Icon=computer
 Exec=dolphin --new-window
 EOF
+cat > $INC/etc/skel/Desktop/papierkorb.desktop <<'EOF'
+[Desktop Entry]
+Type=Link
+Name=Papierkorb
+Icon=user-trash-full
+EmptyIcon=user-trash
+URL=trash:/
+EOF
 
 # Automatische Updates
 cat > $INC/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
@@ -110,6 +206,7 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
 echo 'Unattended-Upgrade::Origins-Pattern { "origin=Debian,codename=trixie-updates"; };' > $INC/etc/apt/apt.conf.d/52syz-upgrades
+echo 'Unattended-Upgrade::Origins-Pattern { "origin=Google LLC"; };' >> $INC/etc/apt/apt.conf.d/52syz-upgrades
 
 # Windows-Programme (.exe / .msi)
 cat > $INC/usr/share/applications/syz-exe.desktop <<'EOF'
@@ -128,11 +225,14 @@ application/x-msdownload=syz-exe.desktop
 application/vnd.microsoft.portable-executable=syz-exe.desktop
 application/x-msi=syz-exe.desktop
 x-scheme-handler/mailto=thunderbird.desktop
+x-scheme-handler/http=google-chrome.desktop
+x-scheme-handler/https=google-chrome.desktop
+text/html=google-chrome.desktop
 EOF
 
 # Anmeldebildschirm und Systeminfo
 printf '[Theme]\nCurrent=breeze\n' > $INC/etc/sddm.conf.d/syz.conf
-printf '[General]\nName=SyZ OS\nVersion=0.1\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
+printf '[General]\nName=SyZ OS\nVersion=0.2\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
 
 # Aussehen beim ersten Start
 cat > $INC/usr/local/bin/syz-firstrun <<'EOF'
@@ -144,7 +244,7 @@ plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 plasma-apply-colorscheme BreezeDark
 plasma-apply-colorscheme --accent-color '#2dd4bf'
 plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
-JS='var p = panels(); for (var i = 0; i < p.length; i++) { var w = p[i].widgets(); for (var j = 0; j < w.length; j++) { if (w[j].type == "org.kde.plasma.kickoff") { w[j].currentConfigGroup = ["General"]; w[j].writeConfig("icon", "syz-logo"); } } }'
+JS='var p = panels(); for (var i = 0; i < p.length; i++) { var w = p[i].widgets(); for (var j = 0; j < w.length; j++) { if (w[j].type == "org.kde.plasma.kickoff") { w[j].currentConfigGroup = ["General"]; w[j].writeConfig("icon", "syz-logo"); } if (w[j].type == "org.kde.plasma.icontasks") { w[j].currentConfigGroup = ["General"]; w[j].writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]); } } }'
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$JS" && touch "$MARK"
 EOF
 cat > $INC/etc/xdg/autostart/syz-firstrun.desktop <<'EOF'
@@ -176,18 +276,24 @@ update-locale LANG=de_DE.UTF-8
 sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="de"/' /etc/default/keyboard || true
 
 chmod +x /usr/local/bin/syz-firstrun
-chmod +x /etc/skel/Desktop/arbeitsplatz.desktop
+chmod +x /etc/skel/Desktop/arbeitsplatz.desktop /etc/skel/Desktop/papierkorb.desktop
+
+# Chrome als Hauptbrowser, Firefox nur auf Wunsch ueber den Store
+apt-get purge -y firefox-esr || true
+chmod +x /usr/local/sbin/syz-chrome /usr/local/bin/syz-chrome-open /etc/skel/Desktop/google-chrome.desktop
+systemctl enable syz-chrome.timer
 
 # Name
-sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="SyZ OS 0.1"/' /usr/lib/os-release
+sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="SyZ OS 0.2"/' /usr/lib/os-release
 
-# Appstore
+# Appstore: nur der SyZ Store ist sichtbar, Discover bleibt fuer Updates im Hintergrund
+chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop
+mkdir -p /var/lib/flatpak/exports/share/applications
 STORE=/usr/share/applications/org.kde.discover.desktop
 if [ -f $STORE ]; then
-  sed -i '0,/^\[Desktop Action/s/^Name\(\[[^]]*\]\)\?=.*/Name\1=SyZ Store/' $STORE
-  cp $STORE /etc/skel/Desktop/syz-store.desktop
-  chmod +x /etc/skel/Desktop/syz-store.desktop
+  sed -i '/^\[Desktop Entry\]/a NoDisplay=true' $STORE
 fi
+find /usr/lib -path '*plugins/discover/kns-backend.so' -delete
 
 # Installationsprogramm
 for f in /usr/share/applications/*install-debian*.desktop; do
