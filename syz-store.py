@@ -24,6 +24,7 @@ LAUNCH = {
     "com.google.Chrome": "/usr/local/share/applications/google-chrome.desktop",
     "thunderbird": "/usr/share/applications/thunderbird.desktop",
     "vlc": "/usr/share/applications/vlc.desktop",
+    "org.libreoffice.LibreOffice": "/usr/share/applications/libreoffice-startcenter.desktop",
 }
 
 # (Kennung, Name, Kategorie, Beschreibung, Suchworte, mitgelieferter Befehl)
@@ -44,7 +45,7 @@ APPS = [
     ("com.obsproject.Studio", "OBS Studio", "Medien", "Aufnehmen und live streamen", "stream aufnahme", ""),
     ("org.kde.kdenlive", "Kdenlive", "Medien", "Videos schneiden", "videoschnitt", ""),
     ("org.audacityteam.Audacity", "Audacity", "Medien", "Ton aufnehmen und schneiden", "audio", ""),
-    ("org.libreoffice.LibreOffice", "LibreOffice", "Büro", "Texte, Tabellen, Präsentationen", "office word excel powerpoint", ""),
+    ("org.libreoffice.LibreOffice", "LibreOffice", "Büro", "Texte, Tabellen, Präsentationen", "office word excel powerpoint", "libreoffice"),
     ("org.onlyoffice.desktopeditors", "ONLYOFFICE", "Büro", "Büroprogramm für Office-Dateien", "office word excel", ""),
     ("org.gimp.GIMP", "GIMP", "Kreativ", "Bilder bearbeiten", "foto photoshop", ""),
     ("org.inkscape.Inkscape", "Inkscape", "Kreativ", "Vektorgrafiken zeichnen", "zeichnen svg", ""),
