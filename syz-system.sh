@@ -113,6 +113,33 @@ ExecStart=/usr/local/sbin/syz-login
 WantedBy=multi-user.target
 EOF
 
+# ---------- Ohne Passwort: Systemaenderungen mit einem Klick auf OK bestaetigen ----------
+cat > $INC/usr/local/sbin/syz-hat-passwort <<'EOF'
+#!/bin/sh -p
+# Aus PAM aufgerufen: Erfolg, wenn der Benutzer ein Passwort hat
+feld=$(getent shadow "$PAM_USER" | cut -d: -f2)
+[ -n "$feld" ]
+EOF
+cat > $INC/usr/local/sbin/syz-polkit <<'EOF'
+#!/bin/sh
+# Ohne Passwort wuerde die Rueckfrage bei Systemaenderungen sonst sofort und unsichtbar bestaetigt
+set -e
+SRC=/etc/pam.d/polkit-1
+[ -f $SRC ] || SRC=/usr/lib/pam.d/polkit-1
+test -f $SRC
+grep -q '^@include common-auth' $SRC
+awk '/^@include common-auth/ && !fertig {
+  print "# SyZ OS: Wer kein Passwort hat, bestaetigt Systemaenderungen mit einem Klick auf OK"
+  print "auth [success=2 default=ignore] pam_exec.so quiet seteuid /usr/local/sbin/syz-hat-passwort"
+  print "auth optional pam_echo.so Zum Bestätigen auf OK klicken."
+  print "auth requisite pam_exec.so quiet expose_authtok /bin/true"
+  fertig = 1
+}
+{ print }' $SRC > /etc/pam.d/polkit-1.neu
+mv /etc/pam.d/polkit-1.neu /etc/pam.d/polkit-1
+grep -q syz-hat-passwort /etc/pam.d/polkit-1
+EOF
+
 # ---------- Startauswahl des PCs: Eintrag "SyZ OS" ----------
 cat > $INC/usr/local/sbin/syz-efi <<'EOF'
 #!/bin/sh
@@ -176,7 +203,13 @@ F=/usr/lib/os-release
 if [ -f $F ]; then
   sed -i -e 's|^PRETTY_NAME=.*|PRETTY_NAME="SyZ OS 0.4"|' -e 's|^NAME=.*|NAME="SyZ OS"|' \
     -e 's|^VERSION=.*|VERSION="0.4"|' \
-    -e 's|^\(HOME_URL\|SUPPORT_URL\|BUG_REPORT_URL\)=.*|\1="https://github.com/seisslerdesign1-droid/syz-os"|' $F
+    -e 's#^\(HOME_URL\|SUPPORT_URL\|BUG_REPORT_URL\)=.*#\1="https://github.com/seisslerdesign1-droid/syz-os"#' $F
+fi
+# Im Stick-Betrieb legt das Bau-Werkzeug hier zuletzt eine eigene Datei mit dem alten Namen ab
+E=/etc/os-release
+if [ -f $F ] && [ -f $E ] && [ ! -L $E ]; then
+  zusatz=$(grep -E '^(IMAGE_ID|BUILD_ID)=' $E)
+  { cat $F; [ -z "$zusatz" ] || printf '%s\n' "$zusatz"; } > $E
 fi
 printf 'SyZ OS \\l\n\n' > /etc/issue
 printf 'SyZ OS\n' > /etc/issue.net
@@ -197,6 +230,17 @@ done
 exit 0
 EOF
 echo 'DPkg::Post-Invoke { "if [ -x /usr/local/sbin/syz-brand ]; then /usr/local/sbin/syz-brand; fi"; };' > $INC/etc/apt/apt.conf.d/99syz-brand
+cat > $INC/etc/systemd/system/syz-name.service <<'EOF'
+[Unit]
+Description=SyZ Name
+After=local-fs.target
+Before=display-manager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-brand
+[Install]
+WantedBy=multi-user.target
+EOF
 printf 'GRUB_DISTRIBUTOR="Debian"\nGRUB_BACKGROUND=""\n' > $INC/etc/default/grub.d/91-syz-name.cfg
 
 # ---------- Installationsprogramm ----------
@@ -313,8 +357,10 @@ cat > config/hooks/normal/9100-syz-system.hook.chroot <<'EOF'
 #!/bin/bash
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-chmod +x /usr/local/sbin/syz-login /usr/local/sbin/syz-efi /usr/local/sbin/syz-brand /usr/local/sbin/syz-epic /usr/local/bin/syz-flatpak
-systemctl enable syz-login.service syz-efi.service syz-epic-update.timer
+chmod +x /usr/local/sbin/syz-hat-passwort /usr/local/sbin/syz-polkit /usr/local/sbin/syz-login /usr/local/sbin/syz-efi /usr/local/sbin/syz-brand /usr/local/sbin/syz-epic /usr/local/bin/syz-flatpak
+/usr/local/sbin/syz-polkit
+cat /etc/pam.d/polkit-1
+systemctl enable syz-name.service syz-login.service syz-efi.service syz-epic-update.timer
 python3 -c 'import gi; gi.require_version("Flatpak", "1.0"); from gi.repository import Flatpak'
 
 # Startlader mitliefern: Pakete liegen im System und werden bei der Installation von dort geholt
@@ -369,6 +415,8 @@ def edit(name, drop, add):
 edit("users.conf", ["passwordRequirements", "hostname", "allowWeakPasswords", "allowWeakPasswordsDefault"],
      'passwordRequirements: {}\nhostname:\n    location: EtcFile\n    writeHostsFile: true\n    template: "SyZ-PC"\n')
 edit("bootloader.conf", ["efiBootloaderId"], 'efiBootloaderId: "debian"\n')
+# Ohne Internet gibt es keine Ortung: dann gilt Berlin (sonst New York und amerikanische Formate)
+edit("locale.conf", ["region", "zone"], 'region: "Europe"\nzone: "Berlin"\n')
 PY
 sed -i 's/^\( *show[A-Za-z]*Url:\).*/\1 false/' /etc/calamares/modules/welcome.conf
 for f in /usr/share/applications/*install-debian*.desktop; do
