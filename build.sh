@@ -27,6 +27,7 @@ firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-m
 intel-microcode amd64-microcode mesa-vulkan-drivers mesa-va-drivers intel-media-va-driver
 xserver-xorg-video-all python3-pyqt6 steam-devices kdialog wget
 systemd-timesyncd kde-cli-tools qt6-translations-l10n
+python3-gi gir1.2-flatpak-1.0 hdparm efibootmgr apt-utils
 "
 
 MISSING=""
@@ -58,6 +59,10 @@ lb config noauto \
 BL=config/bootloaders
 mkdir -p $BL
 cp -a /usr/share/live/build/bootloaders/. $BL/
+for f in $(grep -rlIE 'Debian|Live system' $BL); do
+  sed -i -e 's/Debian GNU\/Linux/SyZ OS/g' -e 's/Debian Live/SyZ OS/g' -e 's/Live system/SyZ OS/g' "$f"
+done
+grep -rnIE 'Debian|Linux' $BL | head -n 40 || true
 find $BL | sort
 test -f $BL/grub-pc/config.cfg
 printf '\nset timeout_style=hidden\nset timeout=1\n' >> $BL/grub-pc/config.cfg
@@ -132,8 +137,14 @@ wget -q -O /tmp/appstream.xml.gz https://dl.flathub.org/repo/appstream/x86_64/ap
 wget -q -O /tmp/epic.deb https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb
 dpkg-deb -f /tmp/epic.deb Package Version Depends
 test "$(dpkg-deb -f /tmp/epic.deb Package)" = epic-games-launcher
-dpkg-deb -c /tmp/epic.deb | grep -E 'desktop|apt/|bin/'
 apt-get install --simulate /tmp/epic.deb > /dev/null
+# Das Symbol im Store ist das Logo aus Epics eigenem Paket
+rm -rf /tmp/epicx && mkdir /tmp/epicx
+dpkg-deb -x /tmp/epic.deb /tmp/epicx
+cp /tmp/epicx/usr/share/icons/hicolor/256x256/apps/EpicGamesLauncher.png $ICONDIR/epic.png
+install -m 755 "$SRC/syz-flatpak.py" $INC/usr/local/bin/syz-flatpak
+mkdir -p $INC/usr/local/sbin
+install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
 SYZ_CATALOG=/tmp/appstream.xml.gz SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
 cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
 [Desktop Entry]
@@ -212,21 +223,6 @@ sed 's/^Categories=.*/NoDisplay=true/' $INC/usr/local/share/applications/google-
 sed '/^MimeType=/d;/^Categories=/d' $INC/usr/local/share/applications/google-chrome.desktop > $INC/usr/share/applications/syz-chrome.desktop
 echo NoDisplay=true >> $INC/usr/share/applications/syz-chrome.desktop
 cp $INC/usr/local/share/applications/google-chrome.desktop $INC/etc/skel/Desktop/google-chrome.desktop
-
-# Epic Games Launcher: der Store ruft dieses Skript auf
-cat > $INC/usr/local/sbin/syz-epic <<'EOF'
-#!/bin/sh
-set -e
-export DEBIAN_FRONTEND=noninteractive
-DEB=/var/cache/apt/archives/epic-games-launcher.deb
-if [ "$1" = remove ]; then
-  exec apt-get -o DPkg::Lock::Timeout=900 remove -y epic-games-launcher
-fi
-wget -q -O $DEB https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb
-apt-get -o DPkg::Lock::Timeout=900 update
-apt-get -o DPkg::Lock::Timeout=900 install -y $DEB
-rm -f $DEB
-EOF
 
 # Stick-Betrieb: weniger auf den USB-Stick schreiben
 cat > $INC/usr/local/sbin/syz-stick <<'EOF'
@@ -407,7 +403,7 @@ EOF
 
 # Anmeldebildschirm und Systeminfo
 printf '[Theme]\nCurrent=breeze\n' > $INC/etc/sddm.conf.d/syz.conf
-printf '[General]\nName=SyZ OS\nVersion=0.3\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
+printf '[General]\nName=SyZ OS\nVersion=0.4\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
 
 # Aussehen beim ersten Start
 cat > $INC/usr/local/bin/syz-firstrun <<'EOF'
@@ -427,11 +423,12 @@ plasma-apply-colorscheme --accent-color '#2dd4bf'
 plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
 # Taskleiste: Menueknopf und Symbole in der Mitte, Uhr und Statussymbole rechts
 JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
-var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2);
+var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2); p.floating = false;
 p.addWidget("org.kde.plasma.panelspacer");
 var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-logo"); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
 var tasks = p.addWidget("org.kde.plasma.icontasks"); tasks.currentConfigGroup = ["General"]; tasks.writeConfig("fill", false); tasks.writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]);
-var rest = ["panelspacer", "marginsseparator", "systemtray", "digitalclock", "showdesktop"]; for (var j = 0; j < rest.length; j++) { p.addWidget("org.kde.plasma." + rest[j]); }'
+var rest = ["panelspacer", "marginsseparator", "systemtray", "digitalclock", "showdesktop"]; for (var j = 0; j < rest.length; j++) { p.addWidget("org.kde.plasma." + rest[j]); }
+var d = desktops(); for (var k = 0; k < d.length; k++) { d[k].currentConfigGroup = ["General"]; d[k].writeConfig("iconSize", 2); d[k].reloadConfig(); }'
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$JS" && touch "$MARK"
 EOF
 cat > $INC/etc/xdg/autostart/syz-firstrun.desktop <<'EOF'
@@ -498,9 +495,6 @@ apt-get purge -y firefox-esr || true
 chmod +x /usr/local/sbin/syz-chrome /usr/local/bin/syz-chrome-open /etc/skel/Desktop/google-chrome.desktop
 systemctl enable syz-chrome.timer
 
-# Name
-sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="SyZ OS 0.3"/' /usr/lib/os-release
-
 # Appstore: nur der SyZ Store ist sichtbar, Discover bleibt fuer Updates im Hintergrund
 chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop
 mkdir -p /var/lib/flatpak/exports/share/applications
@@ -509,17 +503,6 @@ if [ -f $STORE ]; then
   sed -i '/^\[Desktop Entry\]/a NoDisplay=true' $STORE
 fi
 find /usr/lib -path '*plugins/discover/kns-backend.so' -delete
-
-# Installationsprogramm
-for f in /usr/share/applications/*install-debian*.desktop; do
-  [ -f "$f" ] && sed -i 's/^Name\(\[[^]]*\]\)\?=.*/Name\1=SyZ OS installieren/' "$f"
-done
-BRAND=/etc/calamares/branding/debian
-if [ -f $BRAND/branding.desc ]; then
-  cp /usr/share/syz/logo.png $BRAND/syz.png
-  sed -i 's/^\( *\(productName\|shortProductName\|versionedName\|shortVersionedName\):\).*/\1 "SyZ OS"/' $BRAND/branding.desc
-  sed -i 's/^\( *\(productLogo\|productIcon\):\).*/\1 "syz.png"/' $BRAND/branding.desc
-fi
 
 # Anmelde- und Startbildschirm
 if [ -d /usr/share/sddm/themes/breeze ]; then
@@ -545,6 +528,8 @@ update-initramfs -u -k all
 gtk-update-icon-cache -f /usr/share/icons/hicolor || true
 EOF
 chmod +x config/hooks/normal/9000-syz.hook.chroot
+
+. "$SRC/syz-system.sh"
 
 lb build
 
