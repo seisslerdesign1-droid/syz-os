@@ -514,7 +514,7 @@ def installed(disk, uefi, password):
                 vm.type(password)
                 vm.key("ret")
             else:
-                vm.click("OK", timeout=20)
+                vm.key("ret")
         except Abort as error:
             log("Kein Klick moeglich:", error)
             vm.sh("journalctl -b | grep -iE 'polkit|pkexec|pam_exec' | tail -n 20; cat /etc/pam.d/polkit-1")
@@ -522,7 +522,7 @@ def installed(disk, uefi, password):
         check("Systemaenderung nach Bestaetigung ausgefuehrt", vm.sh("test -e /root/bestaetigt")[0] == 0)
         vm.photo("nach-bestaetigung")
         if not password:
-            check("Verwaltungsbefehl ohne Passwort", vm.sh("su test -c 'sudo -n true'")[0] == 0)
+            check("Verwaltungsbefehl ohne Passwort", vm.sh("su test -c 'sudo true' < /dev/null")[0] == 0)
 
         # Menue, Systeminformationen, Store
         vm.key("meta_l")
