@@ -7,7 +7,7 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 sed -i 's/^Components: .*/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
 dpkg --add-architecture i386
 apt-get update
-apt-get install -y live-build librsvg2-bin wget ca-certificates python3-pyqt6 fonts-noto-core
+apt-get install -y live-build librsvg2-bin wget ca-certificates python3-pyqt6 fonts-noto-core qt6-translations-l10n
 
 PACKAGES="
 kde-plasma-desktop sddm sddm-theme-breeze plasma-nm plasma-pa powerdevil bluedevil kscreen
@@ -26,6 +26,7 @@ firmware-intel-graphics firmware-intel-misc firmware-intel-sound firmware-sof-si
 firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
 intel-microcode amd64-microcode mesa-vulkan-drivers mesa-va-drivers intel-media-va-driver
 xserver-xorg-video-all python3-pyqt6 steam-devices kdialog wget
+systemd-timesyncd kde-cli-tools qt6-translations-l10n
 "
 
 MISSING=""
@@ -51,7 +52,30 @@ lb config noauto \
   --firmware-binary true \
   --iso-volume SYZOS \
   --iso-application "SyZ OS" \
-  --bootappend-live "boot=live components quiet splash locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin hostname=syz-os username=syz user-fullname=SyZ"
+  --bootappend-live "boot=live components quiet splash locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin utc=no noeject noprompt loglevel=3 hostname=syz-os username=syz user-fullname=SyZ"
+
+# Startmenue des Sticks: ohne Nachfrage starten, Notfallmodus nur auf Tastendruck
+BL=config/bootloaders
+mkdir -p $BL
+cp -a /usr/share/live/build/bootloaders/. $BL/
+find $BL | sort
+test -f $BL/grub-pc/config.cfg
+printf '\nset timeout_style=hidden\nset timeout=1\n' >> $BL/grub-pc/config.cfg
+for f in $(grep -RlE '^[[:space:]]*timeout[[:space:]]' $BL/isolinux $BL/syslinux_common); do
+  sed -i 's/^\([[:space:]]*timeout[[:space:]]\+\).*/\110/' "$f"
+done
+test -e $BL/isolinux/isolinux.cfg
+printf '\nmenu hidden\n' >> $BL/isolinux/isolinux.cfg
+LOGOINNER=$(sed '1d;$d' "$SRC/logo.svg")
+for f in $(find $BL -name 'splash.svg*'); do
+  rm -f "$f"
+  cat > "$f" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+<rect width="640" height="480" fill="#0b1020"/>
+<svg x="256" y="40" width="128" height="128" viewBox="0 0 512 512">$LOGOINNER</svg>
+</svg>
+EOF
+done
 
 mkdir -p config/package-lists config/hooks/normal
 echo $PACKAGES | tr ' ' '\n' > config/package-lists/syz.list.chroot
@@ -64,7 +88,6 @@ mkdir -p $INC/etc/xdg/autostart $INC/etc/apt/apt.conf.d $INC/etc/flatpak/remotes
 # Logo und Hintergrundbild
 cp "$SRC/logo.svg" $INC/usr/share/icons/hicolor/scalable/apps/syz-logo.svg
 rsvg-convert -w 160 -h 160 "$SRC/logo.svg" -o $INC/usr/share/syz/logo.png
-LOGOPATH=$(sed -n 's/.* d="\([^"]*\)".*/\1/p' "$SRC/logo.svg")
 cat > /tmp/wallpaper.svg <<EOF
 <svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
 <defs>
@@ -75,7 +98,7 @@ cat > /tmp/wallpaper.svg <<EOF
 <rect width="3840" height="2160" fill="url(#bg)"/>
 <ellipse cx="2800" cy="500" rx="1700" ry="1200" fill="url(#a)"/>
 <ellipse cx="800" cy="1800" rx="1800" ry="1200" fill="url(#b)"/>
-<g transform="translate(1536,696) scale(1.5)" opacity="0.9"><path fill="#ffffff" fill-rule="evenodd" d="$LOGOPATH"/></g>
+<svg x="1536" y="696" width="768" height="768" viewBox="0 0 512 512" opacity="0.9">$LOGOINNER</svg>
 </svg>
 EOF
 rsvg-convert /tmp/wallpaper.svg -o $INC/usr/share/wallpapers/syz/wallpaper.png
@@ -103,7 +126,15 @@ if [ -n "$BAD" ]; then
   echo "NICHT BEI FLATHUB:$BAD"
   exit 1
 fi
-SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
+# Programmkatalog nur zum Pruefen der Suche laden
+wget -q -O /tmp/appstream.xml.gz https://dl.flathub.org/repo/appstream/x86_64/appstream.xml.gz
+# Epic Games Launcher: Download und Installierbarkeit pruefen (kommt nicht ins ISO)
+wget -q -O /tmp/epic.deb https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb
+dpkg-deb -f /tmp/epic.deb Package Version Depends
+test "$(dpkg-deb -f /tmp/epic.deb Package)" = epic-games-launcher
+dpkg-deb -c /tmp/epic.deb | grep -E 'desktop|apt/|bin/'
+apt-get install --simulate /tmp/epic.deb > /dev/null
+SYZ_CATALOG=/tmp/appstream.xml.gz SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
 cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -123,16 +154,17 @@ for r in baloosearch browserhistory browsertabs calculator locations unitconvert
   echo "$r""Enabled=false" >> $INC/etc/xdg/krunnerrc
 done
 
-# Google Chrome: wird beim ersten Start mit Internet direkt von Google geladen
-mkdir -p $INC/usr/local/sbin $INC/etc/systemd/system
+# Google Chrome: wird nach dem Start im Hintergrund direkt von Google geladen
+mkdir -p $INC/usr/local/sbin $INC/etc/systemd/system $INC/usr/local/share/applications
 cat > $INC/usr/local/sbin/syz-chrome <<'EOF'
 #!/bin/sh
 set -e
 export DEBIAN_FRONTEND=noninteractive
-DEB=/var/tmp/google-chrome.deb
+DEB=/var/cache/apt/archives/google-chrome.deb
+dpkg --configure -a
 wget -q -O $DEB https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-apt-get update
-apt-get install -y $DEB
+apt-get -o DPkg::Lock::Timeout=900 update
+apt-get -o DPkg::Lock::Timeout=900 install -y $DEB
 rm -f $DEB
 EOF
 cat > $INC/etc/systemd/system/syz-chrome.service <<'EOF'
@@ -141,35 +173,125 @@ Description=Google Chrome einrichten
 ConditionPathExists=!/usr/bin/google-chrome-stable
 [Service]
 Type=oneshot
+Nice=10
+IOSchedulingPriority=7
 ExecStart=/usr/local/sbin/syz-chrome
 EOF
 cat > $INC/etc/systemd/system/syz-chrome.timer <<'EOF'
 [Unit]
 Description=Google Chrome einrichten, sobald Internet da ist
 [Timer]
-OnBootSec=20s
-OnUnitInactiveSec=45s
+OnBootSec=2min
+OnUnitInactiveSec=60s
 [Install]
 WantedBy=timers.target
 EOF
 cat > $INC/usr/local/bin/syz-chrome-open <<'EOF'
 #!/bin/sh
 if [ -x /usr/bin/google-chrome-stable ]; then
+  set -- --no-first-run --no-default-browser-check --password-store=basic "$@"
+  if grep -qw boot=live /proc/cmdline && [ -n "$XDG_RUNTIME_DIR" ]; then
+    set -- --disk-cache-dir="$XDG_RUNTIME_DIR/syz-chrome" --disk-cache-size=536870912 "$@"
+  fi
   exec /usr/bin/google-chrome-stable "$@"
 fi
 exec kdialog --title "Google Chrome" --msgbox "Google Chrome wird noch eingerichtet. Bitte mit dem Internet verbinden und in ein paar Minuten noch einmal öffnen."
 EOF
-cat > $INC/usr/share/applications/syz-chrome.desktop <<'EOF'
+# Eintraege in /usr/local haben Vorrang vor denen aus dem Chrome-Paket
+cat > $INC/usr/local/share/applications/google-chrome.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Google Chrome
 Icon=/usr/share/syz/store-icons/com.google.Chrome.png
 Exec=/usr/local/bin/syz-chrome-open %U
 StartupWMClass=Google-chrome
-NoDisplay=true
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
 EOF
-cp $INC/usr/share/applications/syz-chrome.desktop $INC/etc/skel/Desktop/google-chrome.desktop
-sed -i '/^NoDisplay=/d' $INC/etc/skel/Desktop/google-chrome.desktop
+sed 's/^Categories=.*/NoDisplay=true/' $INC/usr/local/share/applications/google-chrome.desktop > $INC/usr/local/share/applications/com.google.Chrome.desktop
+sed '/^MimeType=/d;/^Categories=/d' $INC/usr/local/share/applications/google-chrome.desktop > $INC/usr/share/applications/syz-chrome.desktop
+echo NoDisplay=true >> $INC/usr/share/applications/syz-chrome.desktop
+cp $INC/usr/local/share/applications/google-chrome.desktop $INC/etc/skel/Desktop/google-chrome.desktop
+
+# Epic Games Launcher: der Store ruft dieses Skript auf
+cat > $INC/usr/local/sbin/syz-epic <<'EOF'
+#!/bin/sh
+set -e
+export DEBIAN_FRONTEND=noninteractive
+DEB=/var/cache/apt/archives/epic-games-launcher.deb
+if [ "$1" = remove ]; then
+  exec apt-get -o DPkg::Lock::Timeout=900 remove -y epic-games-launcher
+fi
+wget -q -O $DEB https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb
+apt-get -o DPkg::Lock::Timeout=900 update
+apt-get -o DPkg::Lock::Timeout=900 install -y $DEB
+rm -f $DEB
+EOF
+
+# Stick-Betrieb: weniger auf den USB-Stick schreiben
+cat > $INC/usr/local/sbin/syz-stick <<'EOF'
+#!/bin/sh
+sysctl -q -w vm.dirty_background_bytes=16777216 vm.dirty_bytes=67108864
+mkdir -p /var/cache/apt/archives
+if mount -t tmpfs -o size=25%,mode=755 tmpfs /var/cache/apt/archives; then
+  mkdir -p /var/cache/apt/archives/partial
+  chown _apt /var/cache/apt/archives/partial
+fi
+mkdir -p /run/systemd/journald.conf.d
+printf '[Journal]\nStorage=volatile\n' > /run/systemd/journald.conf.d/syz.conf
+systemctl restart systemd-journald
+# Ein neuer Kernel wirkt im Stick-Betrieb nicht, das Update waere nur Schreibarbeit
+echo 'Unattended-Upgrade::Package-Blacklist { "linux-image-"; };' > /etc/apt/apt.conf.d/53syz-live
+EOF
+cat > $INC/etc/systemd/system/syz-stick.service <<'EOF'
+[Unit]
+Description=SyZ Stick-Betrieb
+ConditionKernelCommandLine=boot=live
+After=local-fs.target
+Before=display-manager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-stick
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# Updates erst nach dem Start und mit niedriger Prioritaet
+for pair in apt-daily:10min apt-daily-upgrade:20min; do
+  unit=$(echo $pair | cut -d: -f1)
+  delay=$(echo $pair | cut -d: -f2)
+  mkdir -p $INC/etc/systemd/system/$unit.timer.d $INC/etc/systemd/system/$unit.service.d
+  printf '[Timer]\nOnCalendar=\nPersistent=false\nRandomizedDelaySec=0\nOnBootSec=%s\nOnUnitActiveSec=12h\n' $delay > $INC/etc/systemd/system/$unit.timer.d/syz.conf
+  printf '[Service]\nNice=10\nIOSchedulingPriority=7\n' > $INC/etc/systemd/system/$unit.service.d/syz.conf
+done
+cat > $INC/etc/systemd/system/syz-flatpak-update.service <<'EOF'
+[Unit]
+Description=Programme aus dem Store aktualisieren
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingPriority=7
+ExecStart=/usr/bin/flatpak update -y --noninteractive --system
+EOF
+cat > $INC/etc/systemd/system/syz-flatpak-update.timer <<'EOF'
+[Unit]
+Description=Programme aus dem Store taeglich aktualisieren
+[Timer]
+OnBootSec=30min
+OnUnitActiveSec=24h
+[Install]
+WantedBy=timers.target
+EOF
+
+# Einstellungen: Deutsch, sofort herunterfahren, keine Passwort-Meldung, keine Dateiindizierung
+mkdir -p $INC/etc/skel/.config/autostart $INC/etc/systemd/system.conf.d $INC/etc/default/grub.d
+printf '[Formats]\nLANG=de_DE.UTF-8\n\n[Translations]\nLANGUAGE=de\n' > $INC/etc/skel/.config/plasma-localerc
+printf '[General]\nconfirmLogout=false\n' | tee $INC/etc/skel/.config/ksmserverrc > $INC/etc/xdg/ksmserverrc
+printf '[Wallet]\nEnabled=false\nFirst Use=false\n' | tee $INC/etc/skel/.config/kwalletrc > $INC/etc/xdg/kwalletrc
+printf '[Basic Settings]\nIndexing-Enabled=false\n' > $INC/etc/skel/.config/baloofilerc
+printf '[Desktop Entry]\nHidden=true\n' > $INC/etc/skel/.config/autostart/org.kde.discover.notifier.desktop
+printf '[Manager]\nDefaultTimeoutStopSec=10s\n' > $INC/etc/systemd/system.conf.d/syz.conf
+printf 'GRUB_TIMEOUT=0\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_CMDLINE_LINUX_DEFAULT="quiet splash"\n' > $INC/etc/default/grub.d/90-syz.cfg
 
 # Ordner
 cat > $INC/etc/skel/.config/user-dirs.dirs <<'EOF'
@@ -232,13 +354,17 @@ EOF
 
 # Anmeldebildschirm und Systeminfo
 printf '[Theme]\nCurrent=breeze\n' > $INC/etc/sddm.conf.d/syz.conf
-printf '[General]\nName=SyZ OS\nVersion=0.2\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
+printf '[General]\nName=SyZ OS\nVersion=0.3\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
 
 # Aussehen beim ersten Start
 cat > $INC/usr/local/bin/syz-firstrun <<'EOF'
 #!/bin/sh
 MARK="$HOME/.config/syz-firstrun.done"
 [ -e "$MARK" ] && exit 0
+for i in $(seq 90); do
+  busctl --user status org.kde.plasmashell > /dev/null 2>&1 && break
+  sleep 2
+done
 sleep 8
 plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 plasma-apply-colorscheme BreezeDark
@@ -274,6 +400,27 @@ sed -i 's/^# *de_DE.UTF-8 UTF-8/de_DE.UTF-8 UTF-8/' /etc/locale.gen
 locale-gen
 update-locale LANG=de_DE.UTF-8
 sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="de"/' /etc/default/keyboard || true
+update-locale LANGUAGE=de_DE:de
+flatpak config --system --set languages 'de;en' || true
+
+# Uhrzeit: Berlin, Hardware-Uhr in Ortszeit wie bei Windows, Abgleich ueber das Internet
+ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
+echo Europe/Berlin > /etc/timezone
+printf '0.0 0 0.0\n0\nLOCAL\n' > /etc/adjtime
+systemctl enable systemd-timesyncd
+
+# Grafik fuer 32-Bit-Spiele
+apt-get install -y mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 libgl1:i386 libvulkan1:i386
+
+# Stick-Betrieb und Updates
+chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic
+systemctl enable syz-stick.service syz-flatpak-update.timer
+
+# Pruefen, ob alle Programme da sind, die der Store startet
+command -v kioclient
+for f in /usr/share/applications/thunderbird.desktop /usr/share/applications/vlc.desktop; do
+  test -f $f || { echo "FEHLT: $f"; ls /usr/share/applications; exit 1; }
+done
 
 chmod +x /usr/local/bin/syz-firstrun
 chmod +x /etc/skel/Desktop/arbeitsplatz.desktop /etc/skel/Desktop/papierkorb.desktop
@@ -284,7 +431,7 @@ chmod +x /usr/local/sbin/syz-chrome /usr/local/bin/syz-chrome-open /etc/skel/Des
 systemctl enable syz-chrome.timer
 
 # Name
-sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="SyZ OS 0.2"/' /usr/lib/os-release
+sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="SyZ OS 0.3"/' /usr/lib/os-release
 
 # Appstore: nur der SyZ Store ist sichtbar, Discover bleibt fuer Updates im Hintergrund
 chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop
@@ -310,11 +457,23 @@ fi
 if [ -d /usr/share/sddm/themes/breeze ]; then
   printf '[General]\nbackground=/usr/share/wallpapers/syz/wallpaper.png\n' > /usr/share/sddm/themes/breeze/theme.conf.user
 fi
-if [ -d /usr/share/plymouth/themes/spinner ]; then
-  cp /usr/share/syz/logo.png /usr/share/plymouth/themes/spinner/watermark.png
-  plymouth-set-default-theme spinner
-  update-initramfs -u -k all
-fi
+# Startbildschirm: Logo in der Mitte, Ladekreis direkt darunter
+THEME=/usr/share/plymouth/themes/syz
+cp -r /usr/share/plymouth/themes/spinner $THEME
+mv $THEME/spinner.plymouth $THEME/syz.plymouth
+cp /usr/share/syz/logo.png $THEME/watermark.png
+sed -i -e 's/^Name\(\[[^]]*\]\)\?=.*/Name\1=SyZ/' -e "s|^ImageDir=.*|ImageDir=$THEME|" $THEME/syz.plymouth
+for kv in HorizontalAlignment=.5 VerticalAlignment=.62 WatermarkHorizontalAlignment=.5 WatermarkVerticalAlignment=.5; do
+  key=$(echo $kv | cut -d= -f1)
+  if grep -q "^$key=" $THEME/syz.plymouth; then
+    sed -i "s/^$key=.*/$kv/" $THEME/syz.plymouth
+  else
+    sed -i "/^\[two-step\]/a $kv" $THEME/syz.plymouth
+  fi
+done
+cat $THEME/syz.plymouth
+plymouth-set-default-theme syz
+update-initramfs -u -k all
 gtk-update-icon-cache -f /usr/share/icons/hicolor || true
 EOF
 chmod +x config/hooks/normal/9000-syz.hook.chroot
@@ -322,4 +481,12 @@ chmod +x config/hooks/normal/9000-syz.hook.chroot
 lb build
 
 mv ./*.iso "$SRC/out/syz-os.iso"
+
+# Pruefen: Startet der Stick ohne Menue?
+apt-get install -y xorriso
+for f in /boot/grub/config.cfg /boot/grub/grub.cfg /isolinux/isolinux.cfg /isolinux/live.cfg; do
+  echo "=== $f"
+  xorriso -osirrox on -indev "$SRC/out/syz-os.iso" -extract $f /tmp/check.cfg 2>/dev/null && cat /tmp/check.cfg
+  rm -f /tmp/check.cfg
+done
 ls -lh "$SRC/out"
