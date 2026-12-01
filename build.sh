@@ -25,7 +25,7 @@ firmware-linux firmware-linux-nonfree firmware-misc-nonfree firmware-amd-graphic
 firmware-intel-graphics firmware-intel-misc firmware-intel-sound firmware-sof-signed
 firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
 intel-microcode amd64-microcode mesa-vulkan-drivers mesa-va-drivers intel-media-va-driver
-xserver-xorg-video-all python3-pyqt6 steam-devices kdialog wget
+xserver-xorg-video-all python3-pyqt6 python3-pymupdf steam-devices kdialog wget
 systemd-timesyncd kde-cli-tools qt6-translations-l10n
 python3-gi gir1.2-flatpak-1.0 hdparm efibootmgr apt-utils
 libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-plasma libreoffice-kf6
@@ -116,6 +116,19 @@ wget -O $INC/etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/re
 ICONDIR=$INC/usr/share/syz/store-icons
 mkdir -p $ICONDIR
 install -m 755 "$SRC/syz-store.py" $INC/usr/local/bin/syz-store
+install -m 755 "$SRC/syz-pdf.py" $INC/usr/local/bin/syz-pdf
+cat > $INC/usr/share/applications/syz-pdf.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=PDF-Viewer
+GenericName=PDF-Programm
+Comment=PDFs öffnen, beschriften, unterschreiben und drucken
+Icon=application-pdf
+Exec=/usr/local/bin/syz-pdf %f
+MimeType=application/pdf;
+Categories=Office;Viewer;
+Keywords=pdf;unterschrift;drucken;
+EOF
 IDS=$(cd "$SRC" && python3 -B -c 'import runpy; print(" ".join(a[0] for a in runpy.run_path("syz-store.py", run_name="x")["APPS"] if "." in a[0]))')
 BAD=""
 for id in $IDS; do
@@ -183,6 +196,7 @@ cat > $INC/etc/systemd/system/syz-chrome.service <<'EOF'
 [Unit]
 Description=Google Chrome einrichten
 ConditionPathExists=!/usr/bin/google-chrome-stable
+ConditionPathExists=!/var/lib/syz/no-chrome
 [Service]
 Type=oneshot
 Nice=10
@@ -193,8 +207,8 @@ cat > $INC/etc/systemd/system/syz-chrome.timer <<'EOF'
 [Unit]
 Description=Google Chrome einrichten, sobald Internet da ist
 [Timer]
-OnBootSec=2min
-OnUnitInactiveSec=60s
+OnBootSec=10s
+OnUnitInactiveSec=30s
 [Install]
 WantedBy=timers.target
 EOF
@@ -207,7 +221,14 @@ if [ -x /usr/bin/google-chrome-stable ]; then
   fi
   exec /usr/bin/google-chrome-stable "$@"
 fi
-exec kdialog --title "Google Chrome" --msgbox "Google Chrome wird noch eingerichtet. Bitte mit dem Internet verbinden und in ein paar Minuten noch einmal öffnen."
+if [ -e /var/lib/syz/no-chrome ]; then
+  if kdialog --title "Google Chrome" --yes-label Ja --no-label Nein --yesno "Google Chrome ist entfernt. Wieder installieren?"; then
+    pkexec sh -c "rm -f /var/lib/syz/no-chrome; systemctl start --no-block syz-chrome.service"
+    kdialog --title "Google Chrome" --msgbox "Google Chrome wird geladen. Das dauert ein paar Minuten, öffne es danach noch einmal."
+  fi
+  exit 0
+fi
+exec kdialog --title "Google Chrome" --msgbox "Google Chrome wird gerade geladen und eingerichtet. Das dauert ein paar Minuten. Bitte mit dem Internet verbinden und danach noch einmal öffnen."
 EOF
 # Eintraege in /usr/local haben Vorrang vor denen aus dem Chrome-Paket
 cat > $INC/usr/local/share/applications/google-chrome.desktop <<'EOF'
@@ -297,6 +318,9 @@ Log Out=none,Ctrl+Alt+Del,Show Logout Screen
 
 [services][org.kde.plasma-systemmonitor.desktop]
 _launch=Ctrl+Shift+Esc\tCtrl+Alt+Del\tMeta+Esc
+
+[services][org.kde.spectacle.desktop]
+_launch=Print
 EOF
 
 # Ladebild nach der Anmeldung: wie der Startbildschirm, nur mit SyZ-Logo
@@ -339,7 +363,7 @@ Rectangle {
     }
 }
 EOF
-printf '[KSplash]\nEngine=KSplashQML\nTheme=de.syz.splash\n' | tee $INC/etc/skel/.config/ksplashrc > $INC/etc/xdg/ksplashrc
+printf '[KSplash]\nEngine=none\nTheme=None\n' | tee $INC/etc/skel/.config/ksplashrc > $INC/etc/xdg/ksplashrc
 # Kein Begruessungsfenster von KDE
 printf '[General]\nLiveEnvironment=false\nLastSeenVersion=6.99.0\nShowUpdatePage=false\n' | tee $INC/etc/skel/.config/plasma-welcomerc > $INC/etc/xdg/plasma-welcomerc
 
@@ -400,11 +424,12 @@ x-scheme-handler/mailto=thunderbird.desktop
 x-scheme-handler/http=google-chrome.desktop
 x-scheme-handler/https=google-chrome.desktop
 text/html=google-chrome.desktop
+application/pdf=syz-pdf.desktop;org.kde.okular.desktop;
 EOF
 
 # Anmeldebildschirm und Systeminfo
 printf '[Theme]\nCurrent=breeze\n' > $INC/etc/sddm.conf.d/syz.conf
-printf '[General]\nName=SyZ OS\nVersion=0.4\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
+printf '[General]\nName=SyZ OS\nVersion=0.5\nLogoPath=/usr/share/icons/hicolor/scalable/apps/syz-logo.svg\n' > $INC/etc/xdg/kcm-about-distrorc
 
 # Aussehen beim ersten Start
 cat > $INC/usr/local/bin/syz-firstrun <<'EOF'
@@ -418,8 +443,8 @@ done
 sleep 8
 plasma-apply-lookandfeel -a org.kde.breezedark.desktop
 plasma-apply-colorscheme BreezeDark
-kwriteconfig6 --file ksplashrc --group KSplash --key Engine KSplashQML
-kwriteconfig6 --file ksplashrc --group KSplash --key Theme de.syz.splash
+kwriteconfig6 --file ksplashrc --group KSplash --key Engine none
+kwriteconfig6 --file ksplashrc --group KSplash --key Theme None
 plasma-apply-colorscheme --accent-color '#2dd4bf'
 plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
 # Taskleiste: Menueknopf und Symbole in der Mitte, Uhr und Statussymbole rechts
