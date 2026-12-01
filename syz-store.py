@@ -1,33 +1,42 @@
 #!/usr/bin/env python3
 """SyZ Store: ein Eintrag pro Programm, ein Knopf."""
+import gzip
 import os
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
-from PyQt6.QtCore import QProcess, Qt, QTimer
+from PyQt6.QtCore import QLibraryInfo, QProcess, Qt, QTimer, QTranslator
 from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                              QMessageBox, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 ICONS = os.environ.get("SYZ_ICONS", "/usr/share/syz/store-icons")
 EXPORTS = "/var/lib/flatpak/exports/share/applications"
+CATALOG = "/var/lib/flatpak/appstream/flathub/x86_64/active"
+EPIC = "epic-games-launcher"
+EVERY = "Alle Programme"
+PAGE = 60
+# Startdateien der mitgelieferten Programme
+LAUNCH = {
+    "com.google.Chrome": "/usr/local/share/applications/google-chrome.desktop",
+    "thunderbird": "/usr/share/applications/thunderbird.desktop",
+    "vlc": "/usr/share/applications/vlc.desktop",
+}
 
 # (Kennung, Name, Kategorie, Beschreibung, Suchworte, mitgelieferter Befehl)
 APPS = [
     ("com.google.Chrome", "Google Chrome", "Internet", "Der Webbrowser von Google", "browser", "syz-chrome-open"),
     ("org.mozilla.firefox", "Firefox", "Internet", "Der Webbrowser von Mozilla", "browser mozilla", ""),
     ("com.brave.Browser", "Brave", "Internet", "Browser mit Werbeblocker", "browser", ""),
-    ("com.microsoft.Edge", "Microsoft Edge", "Internet", "Der Webbrowser von Microsoft", "browser", ""),
     ("com.opera.Opera", "Opera", "Internet", "Webbrowser von Opera", "browser", ""),
     ("thunderbird", "Thunderbird", "Internet", "E-Mail-Programm", "mail email e-mail outlook", "thunderbird"),
     ("com.valvesoftware.Steam", "Steam", "Spiele", "Spiele kaufen und spielen", "games valve", ""),
-    ("com.heroicgameslauncher.hgl", "Heroic", "Spiele", "Spiele von Epic, GOG und Amazon", "epic gog", ""),
-    ("net.lutris.Lutris", "Lutris", "Spiele", "Windows-Spiele verwalten", "games battle.net", ""),
+    ("epic", "Epic Games Launcher", "Spiele", "Der offizielle Launcher von Epic (Testversion)", "epic fortnite", ""),
     ("org.prismlauncher.PrismLauncher", "Prism Launcher", "Spiele", "Starter für Minecraft", "minecraft", ""),
     ("com.discordapp.Discord", "Discord", "Chat", "Chat und Sprachanrufe", "", ""),
     ("org.telegram.desktop", "Telegram", "Chat", "Nachrichten-App", "messenger", ""),
-    ("org.signal.Signal", "Signal", "Chat", "Verschlüsselte Nachrichten", "messenger", ""),
     ("us.zoom.Zoom", "Zoom", "Chat", "Videokonferenzen", "meeting video", ""),
     ("com.spotify.Client", "Spotify", "Medien", "Musik und Podcasts", "musik", ""),
     ("vlc", "VLC", "Medien", "Spielt Videos und Musik ab", "video player", "vlc"),
@@ -39,11 +48,9 @@ APPS = [
     ("org.gimp.GIMP", "GIMP", "Kreativ", "Bilder bearbeiten", "foto photoshop", ""),
     ("org.inkscape.Inkscape", "Inkscape", "Kreativ", "Vektorgrafiken zeichnen", "zeichnen svg", ""),
     ("org.blender.Blender", "Blender", "Kreativ", "3D-Modelle und Animationen", "3d", ""),
-    ("com.visualstudio.code", "Visual Studio Code", "Werkzeuge", "Editor zum Programmieren", "vscode code", ""),
-    ("com.anydesk.Anydesk", "AnyDesk", "Werkzeuge", "Fernwartung", "remote", ""),
-    ("com.rustdesk.RustDesk", "RustDesk", "Werkzeuge", "Fernwartung", "remote teamviewer", ""),
+    ("com.anydesk.Anydesk", "AnyDesk", "Werkzeuge", "Fernwartung", "remote teamviewer", ""),
 ]
-CATEGORIES = ["Alle", "Internet", "Spiele", "Chat", "Medien", "Büro", "Kreativ", "Werkzeuge"]
+CATEGORIES = ["Empfohlen", "Internet", "Spiele", "Chat", "Medien", "Büro", "Kreativ", "Werkzeuge"]
 COLORS = ["#0d9488", "#4f46e5", "#c2410c", "#0369a1", "#7c3aed", "#15803d"]
 
 STYLE = """
@@ -68,11 +75,11 @@ QScrollArea { border: 0; }
 """
 
 
-def search(query, category="Alle"):
+def search(query, category="Empfohlen"):
     """Namenstreffer zuerst; Suchworte nur, wenn kein Name passt."""
     q = query.strip().lower()
     if not q:
-        return [a for a in APPS if category in ("Alle", a[2])]
+        return [a for a in APPS if category in ("Empfohlen", a[2])]
     by_name = [a for a in APPS if q in a[1].lower()]
     return by_name or [a for a in APPS if any(w.startswith(q) for w in a[4].split())]
 
@@ -96,6 +103,110 @@ def in_ram():
     return "boot=live" in words and "persistence" not in words
 
 
+def epic_installed():
+    try:
+        out = subprocess.run(["dpkg-query", "-W", "-f=" + chr(36) + "{Status}", EPIC],
+                             capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.endswith(" installed")
+
+
+def installed_apps():
+    found = installed_flatpaks()
+    if epic_installed():
+        found.add("epic")
+    return found
+
+
+def epic_desktop():
+    try:
+        out = subprocess.run(["dpkg", "-L", EPIC], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in out.split(chr(10)):
+        if line.startswith("/usr/share/applications/") and line.endswith(".desktop"):
+            return line
+    return ""
+
+
+def as_root(arguments):
+    """Im Live-System geht sudo ohne Passwort, nach der Installation fragt pkexec."""
+    try:
+        free = subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        free = False
+    return ("sudo", ["-n"] + arguments) if free else ("pkexec", arguments)
+
+
+def catalog_file():
+    given = os.environ.get("SYZ_CATALOG")
+    if given:
+        return given
+    for name in ("appstream.xml.gz", "appstream.xml"):
+        path = os.path.join(CATALOG, name)
+        if os.path.exists(path):
+            return path
+    return ""
+
+
+def german(node, tag):
+    """Deutscher Text, falls vorhanden, sonst der allgemeine."""
+    fallback = ""
+    for child in node.findall(tag):
+        lang = child.get("{http://www.w3.org/XML/1998/namespace}lang")
+        if lang == "de":
+            return (child.text or "").strip()
+        if lang is None:
+            fallback = (child.text or "").strip()
+    return fallback
+
+
+def load_catalog(path):
+    """Nur richtige Programme aus dem Flathub-Katalog, keine Designs oder Zusätze."""
+    apps, icons = {}, {}
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rb") as f:
+        for _, node in ET.iterparse(f):
+            if node.tag != "component":
+                continue
+            if node.get("type") in ("desktop", "desktop-application"):
+                ref = ""
+                for bundle in node.findall("bundle"):
+                    if bundle.get("type") == "flatpak":
+                        ref = bundle.text or ""
+                parts = ref.split("/")
+                name = german(node, "name")
+                if len(parts) > 1 and name:
+                    key = parts[1]
+                    words = " ".join((k.text or "") for k in node.iter("keyword"))
+                    apps[key] = (key, name, EVERY, german(node, "summary"), words.lower(), "")
+                    for icon in node.findall("icon"):
+                        if icon.get("type") == "cached" and icon.get("width") in ("64", "128"):
+                            size = icon.get("width")
+                            file = os.path.join(os.path.dirname(path), "icons", size + "x" + size, icon.text or "")
+                            if size == "128" or key not in icons:
+                                if os.path.exists(file):
+                                    icons[key] = file
+            node.clear()
+    return sorted(apps.values(), key=lambda a: a[1].lower()), icons
+
+
+def search_catalog(catalog, query):
+    """Namenstreffer zuerst, danach Treffer in Beschreibung und Suchworten."""
+    q = query.strip().lower()
+    curated = {a[0]: a for a in APPS}
+    if not q:
+        return [curated.get(a[0], a) for a in catalog]
+    names = [a for a in catalog if q in a[1].lower()]
+    names.sort(key=lambda a: (a[1].lower() != q, not a[1].lower().startswith(q)))
+    other = [a for a in catalog if q not in a[1].lower()
+             and any(w.startswith(q) for w in (a[3].lower() + " " + a[4]).split())]
+    own = [a for a in APPS if q in a[1].lower()]
+    keys = {a[0] for a in own}
+    return own + [curated.get(a[0], a) for a in names + other if a[0] not in keys]
+
+
 def desktop_dir():
     return os.path.expanduser("~/Desktop")
 
@@ -112,6 +223,8 @@ class Card(QFrame):
         icon = QLabel()
         icon.setFixedSize(56, 56)
         pix = QPixmap(os.path.join(ICONS, app[0] + ".png"))
+        if pix.isNull() and app[0] in store.icons:
+            pix = QPixmap(store.icons[app[0]])
         if pix.isNull() and app[5]:
             pix = QIcon.fromTheme(app[5]).pixmap(56, 56)
         if pix.isNull():
@@ -126,6 +239,7 @@ class Card(QFrame):
         name.setStyleSheet("font-size: 17px; font-weight: 700;")
         desc = QLabel(app[3])
         desc.setWordWrap(True)
+        desc.setTextFormat(Qt.TextFormat.PlainText)
         desc.setStyleSheet("color: #aab3c8;")
         text.addWidget(name)
         text.addWidget(desc)
@@ -154,6 +268,7 @@ class Card(QFrame):
     def refresh(self):
         key = self.app[0]
         busy = key == self.store.current
+        opening = key == self.store.opening
         waiting = key in self.store.queue
         ready = bool(self.app[5]) or key in self.store.installed
         self.bar.setVisible(busy)
@@ -161,17 +276,16 @@ class Card(QFrame):
         self.bar.setValue(self.store.percent)
         self.status.setText(self.store.message if busy else "")
         self.remove.setVisible(ready and not self.app[5] and not busy)
-        self.button.setEnabled(not busy and not waiting)
-        self.button.setText("Läuft…" if busy else "Wartet…" if waiting else "Öffnen" if ready else "Installieren")
+        self.button.setEnabled(not busy and not waiting and not opening)
+        self.button.setText("Wird geöffnet…" if opening else "Läuft…" if busy else "Wartet…" if waiting
+                            else "Öffnen" if ready else "Installieren")
         self.button.setObjectName("" if busy or waiting or ready else "primary")
         self.button.style().unpolish(self.button)
         self.button.style().polish(self.button)
 
     def press(self):
-        if self.app[5]:
-            QProcess.startDetached(self.app[5], [])
-        elif self.app[0] in self.store.installed:
-            QProcess.startDetached("flatpak", ["run", self.app[0]])
+        if self.app[5] or self.app[0] in self.store.installed:
+            self.store.open_app(self.app)
         else:
             self.store.install(self.app)
 
@@ -181,10 +295,13 @@ class Store(QWidget):
         super().__init__()
         self.setWindowTitle("SyZ Store")
         self.resize(1080, 720)
-        self.installed = installed_flatpaks()
+        self.installed = installed_apps()
         self.queue, self.current, self.action, self.process = [], None, "", None
         self.percent, self.message, self.log = 0, "", ""
-        self.category, self.cards, self.columns = "Alle", [], 3
+        self.category, self.cards, self.columns = "Empfohlen", [], 3
+        self.opening, self.shown = "", PAGE
+        self.catalog, self.icons, self.loading, self.catalog_error = [], {}, False, ""
+        self.known = {a[0]: a for a in APPS}
         box = QVBoxLayout(self)
         box.setContentsMargins(24, 20, 24, 16)
         box.setSpacing(14)
@@ -193,18 +310,24 @@ class Store(QWidget):
         box.addWidget(title)
         self.field = QLineEdit()
         self.field.setPlaceholderText("Programm suchen, zum Beispiel Steam oder Chrome")
-        self.field.textChanged.connect(self.show_apps)
+        self.field.textChanged.connect(self.typed)
         box.addWidget(self.field)
         chips = QHBoxLayout()
         self.chips = []
         for cat in CATEGORIES:
             b = QPushButton(cat)
             b.setCheckable(True)
-            b.setChecked(cat == "Alle")
+            b.setChecked(cat == "Empfohlen")
             b.clicked.connect(lambda _, c=cat: self.pick(c))
             chips.addWidget(b)
             self.chips.append((cat, b))
         chips.addStretch(1)
+        every = QPushButton(EVERY)
+        every.setCheckable(True)
+        every.setStyleSheet("border: 2px solid #2dd4bf;")
+        every.clicked.connect(lambda: self.pick(EVERY, True))
+        chips.addWidget(every)
+        self.chips.append((EVERY, every))
         box.addLayout(chips)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -212,36 +335,125 @@ class Store(QWidget):
         box.addWidget(self.scroll, 1)
         self.show_apps()
 
-    def pick(self, category):
-        self.category = category
+    def pick(self, category, keep=False):
+        self.category, self.shown = category, PAGE
         for name, b in self.chips:
             b.setChecked(name == category)
-        self.field.clear()
+        if not keep:
+            self.field.blockSignals(True)
+            self.field.clear()
+            self.field.blockSignals(False)
+        if category == EVERY and not self.catalog:
+            self.fetch_catalog()
         self.show_apps()
 
+    def typed(self):
+        self.shown = PAGE
+        self.show_apps()
+
+    def fetch_catalog(self):
+        if self.loading:
+            return
+        self.loading, self.catalog_error = True, ""
+        if catalog_file():
+            QTimer.singleShot(100, self.read_catalog)
+            return
+        self.updater = QProcess(self)
+        self.updater.finished.connect(lambda *_: self.read_catalog())
+        self.updater.errorOccurred.connect(
+            lambda e: self.read_catalog() if e == QProcess.ProcessError.FailedToStart else None)
+        self.updater.start("flatpak", ["update", "--appstream", "--system"])
+
+    def read_catalog(self):
+        try:
+            self.catalog, self.icons = load_catalog(catalog_file())
+        except (OSError, EOFError, ET.ParseError) as error:
+            print(error, file=sys.stderr)
+        self.loading = False
+        if self.catalog:
+            self.known.update({a[0]: a for a in self.catalog if a[0] not in self.known})
+        else:
+            self.catalog_error = ("Die Programmliste konnte nicht geladen werden. Prüfe das Internet "
+                                  "und klicke noch einmal auf „Alle Programme“.")
+        self.show_apps()
+
+    def more(self):
+        self.shown += PAGE
+        position = self.scroll.verticalScrollBar().value()
+        self.show_apps()
+        QTimer.singleShot(0, lambda: self.scroll.verticalScrollBar().setValue(position))
+
     def show_apps(self):
-        found = search(self.field.text(), self.category)
+        query = self.field.text()
+        every = self.category == EVERY
+        found = search_catalog(self.catalog, query) if every else search(query, self.category)
+        total = len(found)
+        found = found[:self.shown] if every else found
+        note = ""
+        if every and self.loading:
+            found, note = [], "Die Programmliste wird geladen. Das dauert einen Moment…"
+        elif every and self.catalog_error:
+            found, note = [], self.catalog_error
+        elif every and not found:
+            note = ("Nichts gefunden. Manche Programme gibt es nur für Windows: Lade dann die .exe-Datei "
+                    "beim Hersteller herunter und öffne sie mit Doppelklick. Ob sie läuft, ist nicht sicher.")
+        elif not found:
+            note = "In der Auswahl ist das nicht dabei."
         page = QWidget()
         grid = QGridLayout(page)
         grid.setContentsMargins(0, 0, 8, 0)
         grid.setSpacing(12)
         self.cards = []
         for i, app in enumerate(found):
-            card = Card(self, app, APPS.index(app))
+            card = Card(self, app, i)
             self.cards.append(card)
             grid.addWidget(card, i // self.columns, i % self.columns)
         for c in range(self.columns):
             grid.setColumnStretch(c, 1)
         row = (len(found) + self.columns - 1) // self.columns
-        if not found:
-            none = QLabel("Dafür gibt es im SyZ Store noch keinen Eintrag.")
-            grid.addWidget(none, 0, 0, 1, self.columns)
-            more = QPushButton("In allen Programmen suchen")
-            more.clicked.connect(lambda: QProcess.startDetached("plasma-discover", ["--search", self.field.text()]))
-            grid.addWidget(more, 1, 0, Qt.AlignmentFlag.AlignLeft)
-            row = 2
+        if note:
+            label = QLabel(note)
+            label.setWordWrap(True)
+            grid.addWidget(label, row, 0, 1, self.columns)
+            row += 1
+        button = None
+        if not every and not found:
+            button = QPushButton("In allen Programmen suchen")
+            button.clicked.connect(lambda: self.pick(EVERY, True))
+        elif every and found and total > len(found):
+            button = QPushButton("Mehr anzeigen (%d weitere)" % (total - len(found)))
+            button.clicked.connect(self.more)
+        if button:
+            button.setObjectName("primary")
+            grid.addWidget(button, row, 0, Qt.AlignmentFlag.AlignLeft)
+            row += 1
         grid.setRowStretch(row, 1)
         self.scroll.setWidget(page)
+
+    def open_app(self, app):
+        key = app[0]
+        if key == "epic":
+            file = epic_desktop()
+        else:
+            file = LAUNCH.get(key) or os.path.join(EXPORTS, key + ".desktop")
+        if file and os.path.exists(file):
+            ok = QProcess.startDetached("kioclient", ["exec", file])[0]
+        elif app[5]:
+            ok = QProcess.startDetached(app[5], [])[0]
+        else:
+            ok = QProcess.startDetached("flatpak", ["run", key])[0]
+        if not ok:
+            QMessageBox.warning(self, "Hat nicht geklappt", app[1] + " konnte nicht geöffnet werden.")
+            return
+        self.opening = key
+        self.refresh()
+        # Der Store macht Platz, damit das neue Fenster vorne ist
+        QTimer.singleShot(2500, self.showMinimized)
+        QTimer.singleShot(8000, self.opened)
+
+    def opened(self):
+        self.opening = ""
+        self.refresh()
 
     def resizeEvent(self, event):
         columns = max(1, min(4, self.width() // 330))
@@ -277,22 +489,27 @@ class Store(QWidget):
             return
         if QMessageBox.question(self, "Entfernen", app[1] + " wirklich entfernen?") != QMessageBox.StandardButton.Yes:
             return
-        self.start(app[0], "remove", ["uninstall", "-y", "--system", app[0]])
+        self.start(app[0], "remove")
 
     def next_job(self):
         if not self.current and self.queue:
-            key = self.queue.pop(0)
-            self.start(key, "install", ["install", "-y", "--system", "flathub", key])
+            self.start(self.queue.pop(0), "install")
 
-    def start(self, key, action, args):
+    def start(self, key, action):
         self.current, self.action, self.percent, self.log = key, action, 0, ""
         self.message = "Wird heruntergeladen und installiert…" if action == "install" else "Wird entfernt…"
+        if key == "epic":
+            program, args = as_root(["/usr/local/sbin/syz-epic", action])
+        elif action == "install":
+            program, args = "flatpak", ["install", "-y", "--system", "flathub", key]
+        else:
+            program, args = "flatpak", ["uninstall", "-y", "--system", key]
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.read)
         self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(self.failed_to_start)
-        self.process.start("flatpak", args)
+        self.process.start(program, args)
         self.refresh()
 
     def read(self):
@@ -305,14 +522,14 @@ class Store(QWidget):
 
     def failed_to_start(self, error):
         if error == QProcess.ProcessError.FailedToStart:
-            self.log = "flatpak wurde nicht gefunden."
+            self.log = "Das Installationsprogramm wurde nicht gefunden."
             self.finished(1)
 
     def finished(self, code, *_):
         key, action = self.current, self.action
-        name = next(a[1] for a in APPS if a[0] == key)
+        name = self.known[key][1]
         self.current = None
-        self.installed = installed_flatpaks()
+        self.installed = installed_apps()
         if code != 0:
             box = QMessageBox(QMessageBox.Icon.Warning, "Hat nicht geklappt",
                               name + ": Der Vorgang ist fehlgeschlagen. Prüfe Internet und freien Speicher.", parent=self)
@@ -325,7 +542,7 @@ class Store(QWidget):
 
     def shortcut(self, key, add):
         target = os.path.join(desktop_dir(), key + ".desktop")
-        source = os.path.join(EXPORTS, key + ".desktop")
+        source = epic_desktop() if key == "epic" and add else os.path.join(EXPORTS, key + ".desktop")
         try:
             if add and os.path.exists(source):
                 os.makedirs(desktop_dir(), exist_ok=True)
@@ -348,9 +565,20 @@ def selftest(folder):
     """Wird beim Bau ausgeführt: Suche prüfen und Bildschirmfotos erzeugen."""
     assert [a[1] for a in search("steam")] == ["Steam"]
     assert [a[1] for a in search("Chrome")] == ["Google Chrome"]
-    assert len(search("browser")) == 5
+    assert [a[1] for a in search("epic")] == ["Epic Games Launcher"]
+    assert len(search("browser")) == 4
     assert search("gibtsnicht") == []
+    for weg in ("Edge", "Heroic", "Lutris", "Signal", "Visual Studio", "RustDesk"):
+        assert not [a for a in APPS if weg in a[1]], weg
+    catalog, _ = load_catalog(catalog_file())
+    print("Programme im Katalog:", len(catalog))
+    assert len(catalog) > 1000
+    assert search_catalog(catalog, "gimp")[0][0] == "org.gimp.GIMP"
+    assert search_catalog(catalog, "chrome")[0][5] == "syz-chrome-open"
+    print("Treffer fuer ubisoft:", [a[1] for a in search_catalog(catalog, "ubisoft")])
     app = QApplication(sys.argv)
+    assert german_buttons(app), "deutsche Knopftexte fehlen"
+    assert QProcess.startDetached("true", [])[0]
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     store = Store()
@@ -365,15 +593,29 @@ def selftest(folder):
     shot("store-suche.png")
     store.field.setText("gibtsnicht")
     app.processEvents()
+    store.pick(EVERY, True)
+    store.read_catalog()
+    shot("store-nichts.png")
+    store.field.setText("editor")
+    shot("store-alle.png")
+    store.more()
+    app.processEvents()
     store.pick("Spiele")
     store.queue.append("com.valvesoftware.Steam")
     store.refresh()
     store.queue.clear()
-    store.current, store.action = "com.valvesoftware.Steam", "install"
+    store.current, store.action = "epic", "install"
     store.refresh()
     store.current = None
     store.shortcut("com.valvesoftware.Steam", False)
     print("Selbsttest bestanden")
+
+
+def german_buttons(app):
+    translator = QTranslator(app)
+    if not translator.load("qtbase_de", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        return False
+    return app.installTranslator(translator)
 
 
 def main():
@@ -383,6 +625,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("syz-store")
     app.setDesktopFileName("syz-store")
+    german_buttons(app)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     store = Store()
