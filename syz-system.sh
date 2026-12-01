@@ -241,6 +241,7 @@ ExecStart=/usr/local/sbin/syz-brand
 [Install]
 WantedBy=multi-user.target
 EOF
+printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 nowatchdog"\nGRUB_RECORDFAIL_TIMEOUT=0\n' > $INC/etc/default/grub.d/92-syz-fast.cfg
 printf 'GRUB_DISTRIBUTOR="Debian"\nGRUB_BACKGROUND=""\n' > $INC/etc/default/grub.d/91-syz-name.cfg
 
 # ---------- Installationsprogramm ----------
@@ -445,6 +446,19 @@ chmod 755 /etc/grub.d/10_linux
 grep -qF 'OS="${GRUB_DISTRIBUTOR} GNU/Linux"' /usr/share/syz/10_linux.original
 grep -q '^quiet_boot=' /usr/share/syz/10_linux.original
 
+# Schneller Start: nichts mehr, was beim Einschalten nicht gebraucht wird
+for unit in NetworkManager-wait-online.service e2scrub_reap.service cups-browsed.service cups.service avahi-daemon.service avahi-daemon.socket; do
+  systemctl disable "$unit" 2>&1 || true
+done
+systemctl mask ModemManager.service 2>&1 || true
+echo "== Autostart"
+ls /etc/xdg/autostart
+for a in print-applet org.kde.kdeconnect.daemon geoclue-demo-agent org.kde.xwaylandvideobridge pulseaudio; do
+  f=/etc/xdg/autostart/$a.desktop
+  [ -f "$f" ] || continue
+  grep -q '^Hidden=true' "$f" || sed -i '/^\[Desktop Entry\]/a Hidden=true' "$f"
+  echo "ausgeschaltet: $a"
+done
 /usr/local/sbin/syz-brand
 grep -E 'NAME|VERSION' /usr/lib/os-release
 echo "== Eintraege, die noch fremde Namen zeigen"
