@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from PyQt6.QtCore import QLibraryInfo, QProcess, Qt, QTimer, QTranslator
 from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QMessageBox, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                             QMessageBox, QProgressBar, QSizePolicy, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 ICONS = os.environ.get("SYZ_ICONS", "/usr/share/syz/store-icons")
 EXPORTS = "/var/lib/flatpak/exports/share/applications"
@@ -217,6 +217,8 @@ class Card(QFrame):
         self.store, self.app = store, app
         self.setObjectName("card")
         self.setFixedHeight(190)
+        # Alle Karten gleich breit, lange Namen schieben nichts aus dem Fenster
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 14, 16, 10)
         top = QHBoxLayout()
@@ -236,9 +238,13 @@ class Card(QFrame):
         top.addWidget(icon)
         text = QVBoxLayout()
         name = QLabel(app[1])
+        name.setWordWrap(True)
+        name.setMinimumWidth(1)
+        name.setTextFormat(Qt.TextFormat.PlainText)
         name.setStyleSheet("font-size: 17px; font-weight: 700;")
         desc = QLabel(app[3])
         desc.setWordWrap(True)
+        desc.setMinimumWidth(1)
         desc.setTextFormat(Qt.TextFormat.PlainText)
         desc.setStyleSheet("color: #aab3c8;")
         text.addWidget(name)
