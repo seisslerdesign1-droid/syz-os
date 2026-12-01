@@ -487,6 +487,9 @@ def installed(disk, uefi, password):
         check("Zeitzone Berlin, Sprache und Formate deutsch", "Europe/Berlin" in text and "LANG=de_DE" in text
               and "LC_TIME=\"en_US" not in text and "LC_TIME=en_US" not in text, text)
         check("Name SyZ OS", 'NAME="SyZ OS"' in vm.sh("cat /etc/os-release")[1])
+        vm.sh("systemd-analyze; systemd-analyze blame | head -n 25; systemd-analyze critical-chain | head -n 30")
+        vm.sh(user + "systemd-analyze --user blame | head -n 15")
+        vm.sh("systemctl is-enabled NetworkManager-wait-online ModemManager cups avahi-daemon 2>&1; cat /proc/cmdline")
         vm.sh("systemctl --failed --no-legend")
         vm.sh("ls /etc/sddm.conf.d /etc/sddm.conf; cat /etc/sddm.conf /etc/sddm.conf.d/*.conf")
         vm.sh("ls /usr/share/wallpapers; ls /home/test/Desktop; cat /etc/apt/sources.list")
