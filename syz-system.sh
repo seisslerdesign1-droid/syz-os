@@ -223,10 +223,11 @@ for d in /usr/share/wallpapers/*; do
   esac
   if [ -n "$(find "$d" -lname '*desktop-base*' 2>/dev/null | head -n 1)" ]; then rm -rf "$d"; fi
 done
-for f in /usr/share/applications/debian-*.desktop /usr/share/applications/calamares.desktop; do
+for f in /usr/share/applications/debian-*.desktop /usr/share/applications/calamares.desktop /usr/share/applications/org.kde.plasma.emojier.desktop /usr/share/applications/org.kde.konsole.desktop /usr/share/applications/org.kde.kate.desktop /usr/share/applications/org.kde.kinfocenter.desktop /usr/share/applications/org.kde.partitionmanager.desktop; do
   [ -f "$f" ] || continue
   grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
 done
+[ -x /usr/local/sbin/syz-mo ] && /usr/local/sbin/syz-mo > /dev/null 2>&1 || true
 exit 0
 EOF
 echo 'DPkg::Post-Invoke { "if [ -x /usr/local/sbin/syz-brand ]; then /usr/local/sbin/syz-brand; fi"; };' > $INC/etc/apt/apt.conf.d/99syz-brand
@@ -243,6 +244,214 @@ WantedBy=multi-user.target
 EOF
 printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 nowatchdog"\nGRUB_RECORDFAIL_TIMEOUT=0\n' > $INC/etc/default/grub.d/92-syz-fast.cfg
 printf 'GRUB_DISTRIBUTOR="Debian"\nGRUB_BACKGROUND=""\n' > $INC/etc/default/grub.d/91-syz-name.cfg
+
+# ---------- Deinstallieren im Startmenue ----------
+mkdir -p $INC/usr/local/bin
+cat > $INC/usr/local/bin/syz-uninstall <<'EOF'
+#!/usr/bin/env python3
+"""Deinstallieren aus dem Startmenue: fragt, entfernt, egal woher das Programm kommt."""
+import os
+import subprocess
+import sys
+import urllib.parse
+
+FLATPAK_DIR = "/var/lib/flatpak/exports/share/applications"
+DIRS = ["/usr/local/share/applications", "/usr/share/applications", FLATPAK_DIR,
+        os.path.expanduser("~/.local/share/applications")]
+# Diese Programme gehoeren zum System und bleiben
+PROTECTED = {"systemsettings", "org.kde.dolphin", "syz-store", "org.kde.plasma-systemmonitor",
+             "org.kde.discover", "org.kde.plasma.discover", "syz-pdf"}
+PROTECTED_PACKAGES = {"dolphin", "systemsettings", "plasma-systemmonitor", "plasma-discover",
+                      "kde-plasma-desktop", "plasma-desktop", "plasma-workspace", "calamares", "kio", "sddm"}
+CHROME_MARK = "/var/lib/syz/no-chrome"
+
+
+def run(args, **kw):
+    return subprocess.run(args, capture_output=True, text=True, **kw)
+
+
+def desktop_file(name):
+    for folder in DIRS:
+        path = os.path.join(folder, name + ".desktop")
+        if os.path.isfile(path):
+            return path
+    low = name.lower()
+    for folder in DIRS:
+        try:
+            files = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for f in files:
+            if f.lower().endswith(".desktop") and f.lower().startswith(low):
+                return os.path.join(folder, f)
+    return ""
+
+
+def display_name(path, fallback):
+    best = ""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.startswith("Name[de]="):
+                    return line.split("=", 1)[1].strip()
+                if line.startswith("Name=") and not best:
+                    best = line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return best or fallback
+
+
+def ask(text, title="Deinstallieren", yesno=False):
+    if os.environ.get("SYZ_UNINSTALL_YES"):
+        print(text)
+        return True
+    if yesno:
+        return subprocess.run(["kdialog", "--title", title, "--yes-label", "Ja", "--no-label", "Nein",
+                               "--yesno", text]).returncode == 0
+    subprocess.run(["kdialog", "--title", title, "--msgbox", text])
+    return True
+
+
+def elevated(args):
+    if os.geteuid() == 0:
+        return args
+    free = run(["sudo", "-n", "true"]).returncode == 0
+    return (["sudo", "-n"] if free else ["pkexec"]) + args
+
+
+def package_of(path):
+    result = run(["dpkg", "-S", path])
+    if result.returncode != 0 or not result.stdout:
+        return ""
+    return result.stdout.split(":", 1)[0].strip()
+
+
+def removal_size(package):
+    result = run(["apt-get", "-s", "remove", package])
+    return sum(1 for line in result.stdout.splitlines() if line.startswith("Remv "))
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--assume-yes"]
+    if "--assume-yes" in sys.argv:
+        os.environ["SYZ_UNINSTALL_YES"] = "1"
+    if not args:
+        return 2
+    name = urllib.parse.unquote(args[-1])
+    for prefix in ("appstream://", "appstream:"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    if name.endswith(".desktop"):
+        name = name[:-len(".desktop")]
+    path = desktop_file(name)
+    if not path:
+        ask("Dieses Programm wurde nicht gefunden. Es kann hier nicht entfernt werden.")
+        return 1
+    ident = os.path.basename(path)[:-len(".desktop")]
+    shown = display_name(path, ident)
+    if ident in PROTECTED or name in PROTECTED:
+        ask(shown + " gehört zu SyZ OS und kann nicht entfernt werden.")
+        return 1
+    flatpak = path.startswith(FLATPAK_DIR) or "/flatpak/exports/" in path
+    package = "" if flatpak else package_of(path)
+    if not flatpak and not package:
+        ask(shown + " wurde nicht über die Paketverwaltung installiert und kann hier nicht entfernt werden.")
+        return 1
+    if package in PROTECTED_PACKAGES or (package and removal_size(package) > 3):
+        ask(shown + " gehört zum System. Wenn du es entfernst, fehlt dir danach etwas Wichtiges.")
+        return 1
+    if not ask(shown + " wirklich entfernen?", yesno=True):
+        return 0
+    if flatpak:
+        command = ["flatpak", "uninstall", "-y", "--noninteractive", "--system", ident]
+    elif package == "google-chrome-stable":
+        command = ["sh", "-c", "apt-get remove -y google-chrome-stable && mkdir -p /var/lib/syz && touch " + CHROME_MARK]
+    else:
+        command = ["apt-get", "remove", "-y", package]
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    result = subprocess.run(elevated(command), capture_output=True, text=True, env=env)
+    if result.returncode != 0:
+        print(result.stdout[-1500:], result.stderr[-1500:])
+        ask(shown + " konnte nicht entfernt werden.")
+        return 1
+    subprocess.run(["kbuildsycoca6", "--noincremental"], capture_output=True)
+    ask(shown + " wurde entfernt.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF
+cat > $INC/usr/local/sbin/syz-mo <<'EOF'
+#!/usr/bin/env python3
+"""Ersetzt im deutschen Startmenue den Text 'Deinstallieren oder Erweiterungen verwalten' durch 'Deinstallieren'."""
+import glob
+import os
+import struct
+import sys
+
+KEY = b"Uninstall or Manage Add-Ons"
+NEW = "Deinstallieren".encode("utf-8")
+
+
+def patch(path):
+    data = open(path, "rb").read()
+    if KEY not in data or len(data) < 28:
+        return 0
+    magic = struct.unpack("<I", data[:4])[0]
+    if magic == 0x950412de:
+        e = "<"
+    elif magic == 0xde120495:
+        e = ">"
+    else:
+        return 0
+    _, _, count, o_off, t_off, _, _ = struct.unpack(e + "7I", data[:28])
+    entries, changed = [], 0
+    for i in range(count):
+        ol, oo = struct.unpack(e + "II", data[o_off + 8 * i:o_off + 8 * i + 8])
+        tl, to = struct.unpack(e + "II", data[t_off + 8 * i:t_off + 8 * i + 8])
+        orig, trans = data[oo:oo + ol], data[to:to + tl]
+        if KEY in orig.split(b"\0")[0]:
+            trans, changed = NEW, changed + 1
+        entries.append((orig, trans))
+    if not changed:
+        return 0
+    entries.sort(key=lambda item: item[0])
+    n = len(entries)
+    start = 28 + 16 * n
+    blob, o_table, t_table = b"", [], []
+    for orig, _ in entries:
+        o_table.append((len(orig), start + len(blob)))
+        blob += orig + b"\0"
+    for _, trans in entries:
+        t_table.append((len(trans), start + len(blob)))
+        blob += trans + b"\0"
+    out = struct.pack(e + "7I", magic, 0, n, 28, 28 + 8 * n, 0, start)
+    for length, offset in o_table + t_table:
+        out += struct.pack(e + "II", length, offset)
+    out += blob
+    tmp = path + ".syz-tmp"
+    with open(tmp, "wb") as handle:
+        handle.write(out)
+    os.replace(tmp, path)
+    return changed
+
+
+def main():
+    files = sys.argv[1:] or glob.glob("/usr/share/locale/de/LC_MESSAGES/*.mo")
+    total = 0
+    for path in files:
+        try:
+            total += patch(path)
+        except OSError as error:
+            print("Fehler:", path, error)
+    print("syz-mo: %d Eintraege geaendert" % total)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF
 
 # ---------- Installationsprogramm ----------
 mkdir -p $INC/usr/share/syz/installer
@@ -445,6 +654,36 @@ WRAP
 chmod 755 /etc/grub.d/10_linux
 grep -qF 'OS="${GRUB_DISTRIBUTOR} GNU/Linux"' /usr/share/syz/10_linux.original
 grep -q '^quiet_boot=' /usr/share/syz/10_linux.original
+
+# Deinstallieren im Startmenue: eigener Dialog statt Discover
+chmod 755 /usr/local/bin/syz-uninstall /usr/local/sbin/syz-mo
+test -x /usr/bin/plasma-discover
+dpkg-divert --local --rename --divert /usr/bin/plasma-discover.real --add /usr/bin/plasma-discover
+cat > /usr/bin/plasma-discover <<'WRAP2'
+#!/bin/sh
+for a in "$@"; do
+  case "$a" in appstream:*) exec /usr/local/bin/syz-uninstall "$a" ;; esac
+done
+exec /usr/bin/plasma-discover.real "$@"
+WRAP2
+chmod 755 /usr/bin/plasma-discover
+test -x /usr/bin/plasma-discover.real
+/usr/local/sbin/syz-mo
+# Installationsprogramm: wo steht der Passwort-Text? (nur Diagnose)
+python3 - <<'DIAG'
+import os
+for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            try:
+                data = open(p, "rb").read()
+            except OSError:
+                continue
+            for enc in ("utf-8", "utf-16-be", "utf-16-le"):
+                if "ein Passwort".encode(enc) in data:
+                    print("PASSWORT-TEXT:", p, enc)
+DIAG
 
 # Schneller Start: nichts mehr, was beim Einschalten nicht gebraucht wird
 for unit in NetworkManager-wait-online.service e2scrub_reap.service cups-browsed.service cups.service avahi-daemon.service avahi-daemon.socket; do
