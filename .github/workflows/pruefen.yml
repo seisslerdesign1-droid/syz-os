@@ -13,20 +13,21 @@ jobs:
           cat > i.sh <<'EOF'
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
-          apt-get install -qq -y --no-install-recommends calamares calamares-settings-debian polkitd pkexec sddm wireplumber > /dev/null 2>&1
-          show() { echo; echo "########## $1"; grep -vE '^[[:space:]]*(#|$)' "$1"; }
-          dpkg -L calamares-settings-debian | grep -vE '/(locale|lang)/|\.png$|\.svg$'
-          show /etc/calamares/settings.conf
-          for f in /etc/calamares/modules/*.conf /etc/calamares/branding/debian/branding.desc; do show $f; done
-          for f in $(dpkg -L calamares-settings-debian | grep -E '/helpers/|/sbin/|/bin/|\.desktop$|polkit|\.rules$'); do [ -f $f ] && { echo; echo "########## $f"; cat $f; }; done
-          show /etc/pam.d/common-auth
-          show /etc/pam.d/sddm
-          cat /usr/lib/pam.d/polkit-1
-          for m in users displaymanager shellprocess bootloader packages; do echo "== $m"; ls /usr/lib/x86_64-linux-gnu/calamares/modules/$m; done
-          apt-cache policy calamares wireplumber | head
-          ls /usr/share/wireplumber/scripts/default-nodes /usr/share/wireplumber/wireplumber.conf.d* 2>/dev/null
-          cat /usr/share/wireplumber/scripts/default-nodes/find-selected-default-node.lua /usr/share/wireplumber/scripts/default-nodes/find-best-default-node.lua 2>/dev/null
-          grep -n -B3 -A25 'priority.session' /usr/share/wireplumber/scripts/monitors/alsa.lua
+          apt-get install -qq -y --no-install-recommends wget ca-certificates > /dev/null 2>&1
+          wget -q -O /tmp/epic.deb https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb
+          ls -l /tmp/epic.deb
+          dpkg-deb -c /tmp/epic.deb
+          dpkg-deb -x /tmp/epic.deb /tmp/x
+          dpkg-deb -e /tmp/epic.deb /tmp/c
+          cat /tmp/x/usr/share/applications/*.desktop
+          ls /tmp/c
+          cat /tmp/c/postinst
+          wget -S --spider https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb 2>&1
+          cd /tmp
+          apt-get download grub-efi-amd64 grub-pc plasma-workspace > /dev/null
+          for d in grub-efi-amd64 grub-pc; do dpkg-deb -e $d*.deb g-$d; echo "== $d postinst"; grep -nE 'bootloader.id|bootloader_id|DISTRIBUTOR' g-$d/postinst; done
+          dpkg-deb -c plasma-workspace*.deb | grep -E 'sessions/'
+          grep -c . /dev/null
           EOF
           sed -i 's/^          //' i.sh
           docker run --rm -v "$PWD:/w" debian:trixie bash /w/i.sh
