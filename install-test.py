@@ -465,6 +465,15 @@ def installed(disk, uefi, password):
         vm.photo("store")
         vm.sh(user + "systemctl --user stop syz-laden")
 
+        # Schreiben geht ohne Nachinstallieren
+        files = "cd /usr/share/applications && ls libreoffice-writer.desktop libreoffice-calc.desktop libreoffice-impress.desktop"
+        check("LibreOffice: Writer, Calc und Impress vorhanden", vm.sh(files)[0] == 0)
+        vm.sh(start + "--unit=syz-schreiben libreoffice --writer")
+        check("LibreOffice: neues Textdokument oeffnet sich", vm.see("Unbenannt", timeout=60))
+        time.sleep(5)
+        vm.photo("schreiben")
+        vm.sh(user + "systemctl --user stop syz-schreiben")
+
         # Sperren von Hand und wieder entsperren
         vm.sh("loginctl lock-sessions")
         time.sleep(10)
