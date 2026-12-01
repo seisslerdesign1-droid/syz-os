@@ -5,10 +5,11 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import xml.etree.ElementTree as ET
 
-from PyQt6.QtCore import QLibraryInfo, QProcess, Qt, QTimer, QTranslator
-from PyQt6.QtGui import QIcon, QPixmap
+from PyQt6.QtCore import QLibraryInfo, QProcess, Qt, QTimer, QTranslator, QUrl
+from PyQt6.QtGui import QDesktopServices, QIcon, QPixmap
 from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                              QMessageBox, QProgressBar, QSizePolicy, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -18,6 +19,7 @@ CATALOG = "/var/lib/flatpak/appstream/flathub/x86_64/active"
 EPIC = "epic-games-launcher"
 FLATPAK_HELPER = "/usr/local/bin/syz-flatpak"
 EVERY = "Alle Programme"
+MINE = "Installiert"
 PAGE = 60
 # Startdateien der mitgelieferten Programme
 LAUNCH = {
@@ -25,6 +27,7 @@ LAUNCH = {
     "thunderbird": "/usr/share/applications/thunderbird.desktop",
     "vlc": "/usr/share/applications/vlc.desktop",
     "org.libreoffice.LibreOffice": "/usr/share/applications/libreoffice-startcenter.desktop",
+    "syz-pdf": "/usr/share/applications/syz-pdf.desktop",
 }
 
 # (Kennung, Name, Kategorie, Beschreibung, Suchworte, mitgelieferter Befehl)
@@ -51,7 +54,22 @@ APPS = [
     ("org.inkscape.Inkscape", "Inkscape", "Kreativ", "Vektorgrafiken zeichnen", "zeichnen svg", ""),
     ("org.blender.Blender", "Blender", "Kreativ", "3D-Modelle und Animationen", "3d", ""),
     ("com.anydesk.Anydesk", "AnyDesk", "Werkzeuge", "Fernwartung", "remote teamviewer", ""),
+    ("web:mega", "Mega", "Internet", "Cloud-Speicher mit Sync-Programm, Download beim Hersteller",
+     "cloud sync megasync speicher dateien online backup", ""),
+    ("com.dropbox.Client", "Dropbox", "Internet", "Cloud-Speicher: Dateien auf allen Geräten", "cloud sync speicher dateien online backup", ""),
+    ("io.github.benjamimgois.goverlay", "GOverlay (FPS-Anzeige)", "Spiele",
+     "FPS und Leistung im Spiel anzeigen (MangoHud)", "fps bildrate bilder pro sekunde leistung overlay mangohud hud anzeige temperatur", ""),
+    ("net.davidotek.pupgui2", "ProtonUp-Qt", "Spiele", "Neue Proton-Versionen für Windows-Spiele in Steam",
+     "proton wine kompatibilitaet windows spiele laufen", ""),
+    ("com.usebottles.bottles", "Bottles", "Werkzeuge", "Windows-Programme ausführen", "wine windows exe programme laufen", ""),
+    ("com.bitwarden.desktop", "Bitwarden", "Werkzeuge", "Passwörter sicher speichern", "passwort passwoerter sicherheit manager tresor", ""),
+    ("fr.handbrake.ghb", "HandBrake", "Medien", "Videos umwandeln und verkleinern", "video konvertieren umwandeln film", ""),
+    ("org.kde.krita", "Krita", "Kreativ", "Digital malen und zeichnen", "malen zeichnen illustration bild", ""),
+    ("syz-pdf", "PDF-Viewer", "Büro", "PDFs öffnen, beschriften, unterschreiben und drucken",
+     "pdf unterschrift acrobat lesen drucken dokument", "syz-pdf"),
 ]
+# Programme, die es nur beim Hersteller gibt: der Knopf oeffnet die offizielle Seite
+WEB = {"web:mega": "https://mega.nz/desktop"}
 CATEGORIES = ["Empfohlen", "Internet", "Spiele", "Chat", "Medien", "Büro", "Kreativ", "Werkzeuge"]
 COLORS = ["#0d9488", "#4f46e5", "#c2410c", "#0369a1", "#7c3aed", "#15803d"]
 
@@ -83,7 +101,14 @@ def search(query, category="Empfohlen"):
     if not q:
         return [a for a in APPS if category in ("Empfohlen", a[2])]
     by_name = [a for a in APPS if q in a[1].lower()]
-    return by_name or [a for a in APPS if any(w.startswith(q) for w in a[4].split())]
+    if by_name:
+        return by_name
+    starts = [a for a in APPS if any(w.startswith(q) for w in a[4].split())]
+    if starts:
+        return starts
+    # Suche nach Zweck: jedes getippte Wort kommt in Name, Beschreibung oder Suchworten vor
+    words = q.split()
+    return [a for a in APPS if all(w in (a[1] + " " + a[3] + " " + a[4]).lower() for w in words)]
 
 
 def installed_flatpaks():
@@ -292,7 +317,8 @@ class Card(QFrame):
         busy = key == self.store.current
         opening = key == self.store.opening
         waiting = key in self.store.queue
-        ready = bool(self.app[5]) or key in self.store.installed
+        web = key in WEB
+        ready = (bool(self.app[5]) or key in self.store.installed) and not web
         installing = busy and self.store.action == "install"
         self.bar.setVisible(installing)
         self.bar.setValue(self.store.percent)
@@ -301,13 +327,16 @@ class Card(QFrame):
         self.cancel.setVisible(waiting or (installing and self.store.cancelable and not self.store.cancelling))
         self.button.setEnabled(not busy and not waiting and not opening)
         self.button.setText("Wird geöffnet…" if opening else "Läuft…" if busy else "Wartet…" if waiting
-                            else "Öffnen" if ready else "Installieren")
+                            else "Zur Download-Seite" if web else "Öffnen" if ready else "Installieren")
         self.button.setObjectName("" if busy or waiting or ready else "primary")
+        self.button.setMinimumWidth(170 if web else 130)
         self.button.style().unpolish(self.button)
         self.button.style().polish(self.button)
 
     def press(self):
-        if self.app[5] or self.app[0] in self.store.installed:
+        if self.app[0] in WEB:
+            self.store.open_web(WEB[self.app[0]])
+        elif self.app[5] or self.app[0] in self.store.installed:
             self.store.open_app(self.app)
         else:
             self.store.install(self.app)
@@ -333,7 +362,7 @@ class Store(QWidget):
         title.setStyleSheet("font-size: 26px; font-weight: 800;")
         box.addWidget(title)
         self.field = QLineEdit()
-        self.field.setPlaceholderText("Programm suchen, zum Beispiel Steam oder Chrome")
+        self.field.setPlaceholderText("Wonach suchst du? Zum Beispiel Steam, Cloud oder FPS anzeigen")
         self.field.textChanged.connect(self.typed)
         box.addWidget(self.field)
         chips = QHBoxLayout()
@@ -345,6 +374,11 @@ class Store(QWidget):
             b.clicked.connect(lambda _, c=cat: self.pick(c))
             chips.addWidget(b)
             self.chips.append((cat, b))
+        mine = QPushButton(MINE)
+        mine.setCheckable(True)
+        mine.clicked.connect(lambda: self.pick(MINE))
+        chips.addWidget(mine)
+        self.chips.append((MINE, mine))
         chips.addStretch(1)
         every = QPushButton(EVERY)
         every.setCheckable(True)
@@ -410,7 +444,12 @@ class Store(QWidget):
     def show_apps(self):
         query = self.field.text()
         every = self.category == EVERY
-        found = search_catalog(self.catalog, query) if every else search(query, self.category)
+        mine = self.category == MINE
+        if mine:
+            found = [a for a in self.known.values() if a[0] in self.installed and a[0] not in WEB
+                     and (not query.strip() or query.strip().lower() in a[1].lower())]
+        else:
+            found = search_catalog(self.catalog, query) if every else search(query, self.category)
         total = len(found)
         found = found[:self.shown] if every else found
         note = ""
@@ -421,6 +460,8 @@ class Store(QWidget):
         elif every and not found:
             note = ("Nichts gefunden. Manche Programme gibt es nur für Windows: Lade dann die .exe-Datei "
                     "beim Hersteller herunter und öffne sie mit Doppelklick. Ob sie läuft, ist nicht sicher.")
+        elif mine and not found:
+            note = "Hier steht, was du über den Store installiert hast. Bisher ist das nichts."
         elif not found:
             note = "In der Auswahl ist das nicht dabei."
         page = QWidget()
@@ -440,8 +481,14 @@ class Store(QWidget):
             label.setWordWrap(True)
             grid.addWidget(label, row, 0, 1, self.columns)
             row += 1
+        if query.strip() and not self.loading:
+            web = QPushButton("Nicht dabei? Im Internet nach „%s“ suchen" % query.strip())
+            web.setObjectName("link")
+            web.clicked.connect(lambda: self.web_search(query.strip()))
+            grid.addWidget(web, row, 0, 1, self.columns, Qt.AlignmentFlag.AlignLeft)
+            row += 1
         button = None
-        if not every and not found:
+        if not every and not found and not mine:
             button = QPushButton("In allen Programmen suchen")
             button.clicked.connect(lambda: self.pick(EVERY, True))
         elif every and found and total > len(found):
@@ -453,6 +500,13 @@ class Store(QWidget):
             row += 1
         grid.setRowStretch(row, 1)
         self.scroll.setWidget(page)
+
+    def open_web(self, url):
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(self, "Hat nicht geklappt", "Die Seite konnte nicht geöffnet werden: " + url)
+
+    def web_search(self, text):
+        self.open_web("https://www.google.com/search?q=" + urllib.parse.quote(text + " herunterladen Linux"))
 
     def open_app(self, app):
         key = app[0]
@@ -630,6 +684,11 @@ def selftest(folder):
     assert [a[1] for a in search("epic")] == ["Epic Games Launcher"]
     assert len(search("browser")) == 4
     assert search("gibtsnicht") == []
+    assert [a[1] for a in search("mega")] == ["Mega"]
+    assert "GOverlay (FPS-Anzeige)" in [a[1] for a in search("fps")]
+    assert "GOverlay (FPS-Anzeige)" in [a[1] for a in search("fps anzeigen")]
+    assert {"Mega", "Dropbox"} <= {a[1] for a in search("cloud")}
+    assert "PDF-Viewer" in [a[1] for a in search("pdf")]
     for weg in ("Edge", "Heroic", "Lutris", "Signal", "Visual Studio", "RustDesk"):
         assert not [a for a in APPS if weg in a[1]], weg
     catalog, _ = load_catalog(catalog_file())
@@ -662,6 +721,17 @@ def selftest(folder):
     shot("store-alle.png")
     store.more()
     app.processEvents()
+    store.pick(MINE)
+    shot("store-installiert.png")
+    store.pick("Empfohlen")
+    store.field.setText("fps")
+    app.processEvents()
+    assert any(c.app[0] == "io.github.benjamimgois.goverlay" for c in store.cards)
+    store.field.setText("mega")
+    app.processEvents()
+    assert [c.button.text() for c in store.cards] == ["Zur Download-Seite"]
+    shot("store-mega.png")
+    store.field.clear()
     store.pick("Spiele")
     store.queue.append("com.valvesoftware.Steam")
     store.refresh()
