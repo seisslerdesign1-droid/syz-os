@@ -28,6 +28,7 @@ intel-microcode amd64-microcode mesa-vulkan-drivers mesa-va-drivers intel-media-
 xserver-xorg-video-all python3-pyqt6 steam-devices kdialog wget
 systemd-timesyncd kde-cli-tools qt6-translations-l10n
 python3-gi gir1.2-flatpak-1.0 hdparm efibootmgr apt-utils
+libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-plasma libreoffice-kf6
 "
 
 MISSING=""
@@ -483,7 +484,7 @@ systemctl enable syz-stick.service syz-flatpak-update.timer
 
 # Pruefen, ob alle Programme da sind, die der Store startet
 command -v kioclient
-for f in /usr/share/applications/thunderbird.desktop /usr/share/applications/vlc.desktop /usr/share/applications/org.kde.plasma-systemmonitor.desktop; do
+for f in /usr/share/applications/thunderbird.desktop /usr/share/applications/vlc.desktop /usr/share/applications/org.kde.plasma-systemmonitor.desktop /usr/share/applications/libreoffice-startcenter.desktop /usr/share/applications/libreoffice-writer.desktop /usr/share/applications/libreoffice-calc.desktop /usr/share/applications/libreoffice-impress.desktop; do
   test -f $f || { echo "FEHLT: $f"; ls /usr/share/applications; exit 1; }
 done
 
