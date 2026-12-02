@@ -24,6 +24,7 @@ import tempfile
 import time
 
 HOME = os.path.expanduser("~")
+LUTRIS = shutil.which("lutris") or "/usr/games/lutris"
 DATA = os.path.join(HOME, ".local/share/syz/windows")
 APPS = os.path.join(HOME, ".local/share/applications")
 ICONS = os.path.join(HOME, ".local/share/icons/syz-windows")
@@ -286,7 +287,7 @@ def install_game(path, name):
     with open(yml, "w", encoding="utf-8") as f:
         f.write(script)
     started = time.time()
-    subprocess.run(["lutris", "-i", yml])
+    subprocess.run([LUTRIS, "-i", yml])
     # laeuft Lutris schon, kehrt der Aufruf sofort zurueck: dann auf das Ende der Installation warten
     if time.time() - started < 20:
         for _ in range(720):
@@ -306,7 +307,7 @@ def install_game(path, name):
     if exe:
         set_lutris_exe(configpath, exe)
     icon = extract_icon(exe, game_name) if exe else ""
-    entry = write_entry(game_name, "lutris lutris:rungameid/%d" % game_id, icon, "Game;", "Windows-Spiel")
+    entry = write_entry(game_name, "%s lutris:rungameid/%d" % (LUTRIS, game_id), icon, "Game;", "Windows-Spiel")
     register(slug(name), {"name": game_name, "kind": "spiel", "prefix": directory or "", "game_id": game_id,
                           "configpath": configpath, "entries": [slug(game_name)]})
     return [entry]
