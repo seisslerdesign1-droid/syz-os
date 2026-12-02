@@ -842,7 +842,7 @@ def selftest(folder):
     store.refresh()
     cards = {c.app[0]: c for c in store.cards}
     assert not cards["epic"].cancel.isHidden() and not cards["com.valvesoftware.Steam"].cancel.isHidden()
-    assert cards["org.mozilla.firefox"].cancel.isHidden()
+    assert all(c.cancel.isHidden() for k, c in cards.items() if k not in ("epic", "com.valvesoftware.Steam"))
     shot("store-laeuft.png")
     cards["com.valvesoftware.Steam"].cancel.click()
     assert store.queue == []
