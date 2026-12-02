@@ -502,6 +502,8 @@ def installed(disk, uefi, password):
         check("Zahnrad-Symbol bei den Systemeinstellungen", "syz-zahnrad" in vm.sh("grep -h '^Icon=' /usr/share/applications/systemsettings.desktop /usr/share/applications/org.kde.systemsettings.desktop 2>&1; ls /usr/share/icons/hicolor/scalable/apps/syz-zahnrad.svg 2>&1")[1])
         check("Systemueberwachung hat die Seite Hardware", "hardware.page" in vm.sh("find /usr/share -name hardware.page 2>&1")[1])
         check("Dolphin heisst Explorer", "Name=Explorer" in vm.sh("grep -m1 '^Name=' /usr/share/applications/org.kde.dolphin.desktop 2>&1")[1])
+        check("Zwei neue Hintergruende vorhanden", all(x in vm.sh("ls /usr/share/wallpapers/syz-blaugruen /usr/share/wallpapers/syz-schwarz 2>&1")[1] for x in ("metadata.json", "contents")))
+        check("Blau-gruener Hintergrund ist Standard", "syz-blaugruen" in vm.sh("grep -rh Image /home/test/.config/plasma-org.kde.plasma.desktop-appletsrc 2>&1; cat /usr/share/sddm/themes/breeze/theme.conf.user 2>&1")[1])
         check("PDF-Viewer ist Standard fuer PDF", "syz-pdf.desktop" in vm.sh("grep application/pdf /etc/xdg/mimeapps.list")[1])
         vm.sh("python3 /usr/local/sbin/syz-mo; grep -l -a 'Uninstall or Manage Add-Ons' /usr/share/locale/de/LC_MESSAGES/*.mo; grep -c -a 'Erweiterungen verwalten' /usr/share/locale/de/LC_MESSAGES/libkicker.mo")
         vm.sh("ls /usr/bin/plasma-discover*; head -n 5 /usr/bin/plasma-discover")
