@@ -93,6 +93,9 @@ mkdir -p $INC/etc/xdg/autostart $INC/etc/apt/apt.conf.d $INC/etc/flatpak/remotes
 
 # Logo und Hintergrundbild
 cp "$SRC/logo.svg" $INC/usr/share/icons/hicolor/scalable/apps/syz-logo.svg
+cat > $INC/usr/share/icons/hicolor/scalable/apps/syz-zahnrad.svg <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#dfe3e8" fill-rule="evenodd" d="M53.56 27.63 L59.76 28.37 L59.76 35.63 L53.56 36.37 L50.34 44.16 L54.20 49.07 L49.07 54.20 L44.16 50.34 L36.37 53.56 L35.63 59.76 L28.37 59.76 L27.63 53.56 L19.84 50.34 L14.93 54.20 L9.80 49.07 L13.66 44.16 L10.44 36.37 L4.24 35.63 L4.24 28.37 L10.44 27.63 L13.66 19.84 L9.80 14.93 L14.93 9.80 L19.84 13.66 L27.63 10.44 L28.37 4.24 L35.63 4.24 L36.37 10.44 L44.16 13.66 L49.07 9.80 L54.20 14.93 L50.34 19.84 Z M23.00 32.00 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0 Z"/></svg>
+EOF
 rsvg-convert -w 160 -h 160 "$SRC/logo.svg" -o $INC/usr/share/syz/logo.png
 cat > /tmp/wallpaper.svg <<EOF
 <svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
