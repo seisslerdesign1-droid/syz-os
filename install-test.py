@@ -497,7 +497,11 @@ def installed(disk, uefi, password):
         check("Installer: Stick wird versteckt", "blockdev --setro" in vm.sh("cat /usr/bin/calamares 2>&1; ls /usr/bin/calamares.real 2>&1")[1] and "calamares.real" in vm.sh("ls /usr/bin/calamares.real 2>&1")[1])
         text = vm.sh("rm -rf /tmp/h; mkdir -p '/tmp/h/pfx/drive_c/Program Files/Foo'; head -c 5000 /dev/zero > '/tmp/h/pfx/drive_c/Program Files/Foo/Foo.exe'; HOME=/tmp/h WINEPREFIX=/tmp/h/pfx timeout 120 /usr/local/bin/syz-windows-menu; ls /tmp/h/.local/share/applications /tmp/h/Desktop; grep -h Exec= /tmp/h/.local/share/applications/*.desktop")[1]
         check("Windows-Programme: Eintrag im Menue und auf dem Desktop", text.count("syz-win-foo.desktop") >= 2 and "wine start /unix" in text, text[-200:])
-        check("Windows-Programme: Doppelklick startet ueber den Helfer", "syz-windows-run" in vm.sh("grep Exec= /usr/share/applications/syz-exe.desktop")[1])
+        check("Windows-Assistent: Doppelklick startet den Assistenten", "syz-windows %f" in vm.sh("grep Exec= /usr/share/applications/syz-exe.desktop")[1])
+        check("Windows-Assistent: Programm laeuft los", vm.sh("python3 /usr/local/bin/syz-windows --selftest; echo rc=$?")[1].strip().endswith("rc=0"))
+        check("Windows-Assistent: Symbol-Werkzeug und Lutris da", "NEIN" not in vm.sh("which wrestool icotool >/dev/null 2>&1 && echo JA || echo NEIN; which lutris >/dev/null 2>&1 && echo JA || echo NEIN")[1])
+        text = vm.sh("rm -rf /tmp/h3; mkdir -p /tmp/h3/.local/share/applications/wine/Programs/Foo; printf '[Desktop Entry]\\nName=Foo Spiel\\nExec=env WINEPREFIX=/tmp/h3/p wine start /unix /tmp/foo.lnk\\nIcon=foo\\n' > /tmp/h3/.local/share/applications/wine/Programs/Foo/Foo.desktop; HOME=/tmp/h3 python3 /usr/local/bin/syz-windows --scan; ls /tmp/h3/.local/share/applications /tmp/h3/Desktop")[1]
+        check("Windows-Assistent: Eintrag aus Wine wird ins Menue und auf den Desktop uebernommen", text.count("syz-win-foo-spiel.desktop") >= 2, text[-200:])
         check("Chrome ist fest eingebaut", "google-chrome-stable" in vm.sh("ls /usr/bin/google-chrome-stable 2>&1")[1] and "No such file" not in vm.sh("ls /usr/bin/google-chrome-stable 2>&1")[1])
         check("Chrome wird gleich nach dem Start geladen", "OnBootSec=10s" in vm.sh("systemctl cat syz-chrome.timer")[1])
         check("Druck-Taste startet Spectacle", "Print" in vm.sh("grep -A1 spectacle /etc/skel/.config/kglobalshortcutsrc /home/test/.config/kglobalshortcutsrc")[1])
