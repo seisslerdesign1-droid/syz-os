@@ -171,6 +171,35 @@ cp /tmp/epicx/usr/share/icons/hicolor/256x256/apps/EpicGamesLauncher.png $ICONDI
 install -m 755 "$SRC/syz-flatpak.py" $INC/usr/local/bin/syz-flatpak
 mkdir -p $INC/usr/local/sbin
 install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
+install -m 755 "$SRC/syz-claude.py" $INC/usr/local/sbin/syz-claude
+# Claude: Symbol fuer den Store aus dem offiziellen Paket (klappt das nicht, zeigt der Store einen Buchstaben)
+(
+  set +e
+  CP=$(wget -q -O - https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-amd64/Packages | grep -m1 '^Filename:' | cut -d' ' -f2)
+  echo "CLAUDE-PAKET: $CP"
+  wget -q -O /tmp/claude.deb "https://downloads.claude.ai/claude-desktop/apt/stable/$CP"
+  rm -rf /tmp/claudex && mkdir /tmp/claudex
+  dpkg-deb -x /tmp/claude.deb /tmp/claudex
+  CI=$(find /tmp/claudex -path '*icons*' -name '*.png' -printf '%s %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
+  echo "CLAUDE-SYMBOL: $CI"
+  [ -n "$CI" ] && cp "$CI" $ICONDIR/claude.png
+) || true
+install -m 755 "$SRC/syz-chatgpt.py" $INC/usr/local/sbin/syz-chatgpt
+# ChatGPT: Paketname und Symbol aus dem offiziellen Paket (Notloesung: Name chatgpt, Buchstabe statt Logo)
+(
+  set +e
+  wget -q -O /tmp/chatgpt.deb https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_amd64.deb
+  GP=$(dpkg-deb -f /tmp/chatgpt.deb Package)
+  echo "CHATGPT-PAKET: $GP"
+  [ -n "$GP" ] || GP=chatgpt
+  sed -i "s/CHATGPTPAKET/$GP/" $INC/usr/local/sbin/syz-chatgpt $INC/usr/local/bin/syz-store
+  rm -rf /tmp/chatgptx && mkdir /tmp/chatgptx
+  dpkg-deb -x /tmp/chatgpt.deb /tmp/chatgptx
+  GI=$(find /tmp/chatgptx -path '*icons*' -name '*.png' -printf '%s %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
+  echo "CHATGPT-SYMBOL: $GI"
+  [ -n "$GI" ] && cp "$GI" $ICONDIR/chatgpt.png
+) || true
+sed -i "s/CHATGPTPAKET/chatgpt/" $INC/usr/local/sbin/syz-chatgpt $INC/usr/local/bin/syz-store
 SYZ_CATALOG=/tmp/appstream.xml.gz SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
 cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
 [Desktop Entry]
@@ -416,13 +445,149 @@ EOF
 echo 'Unattended-Upgrade::Origins-Pattern { "origin=Debian,codename=trixie-updates"; };' > $INC/etc/apt/apt.conf.d/52syz-upgrades
 echo 'Unattended-Upgrade::Origins-Pattern { "origin=Google LLC"; };' >> $INC/etc/apt/apt.conf.d/52syz-upgrades
 
-# Windows-Programme (.exe / .msi)
+# Windows-Programme (.exe / .msi): nach der Installation erscheinen sie im Menue und auf dem Desktop
+cat > $INC/usr/local/bin/syz-windows-menu <<'EOF'
+#!/usr/bin/python3
+"""Legt fuer neu installierte Windows-Programme (Wine) Eintraege im Menue und auf dem Desktop an."""
+import glob
+import json
+import os
+import re
+import subprocess
+
+HOME = os.path.expanduser("~")
+PFX = os.environ.get("WINEPREFIX") or os.path.join(HOME, ".wine")
+APPS = os.path.join(HOME, ".local/share/applications")
+STATE = os.path.join(HOME, ".local/share/syz/windows-menu.json")
+SKIP = re.compile(r"(unins|uninstall|deinstall|setup|install|crash|report|redist|dxsetup|dotnet|updater|helper|handler|repair|readme|website|webseite|support|hilfe|help)", re.I)
+SKIPDIRS = {"accessories", "zubehoer", "zubehör", "wine", "startup", "autostart", "system tools", "windows nt", "common files",
+            "internet explorer", "windows media player", "windows defender", "uninstall information", "windows mail", "windows photo viewer"}
+
+
+def desktop_dir():
+    try:
+        out = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    return out or os.path.join(HOME, "Desktop")
+
+
+def slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "programm"
+
+
+def lnk_files():
+    base = os.path.join(PFX, "drive_c")
+    patterns = [base + "/ProgramData/Microsoft/Windows/Start Menu/Programs/**/*.lnk",
+                base + "/users/*/Start Menu/Programs/**/*.lnk",
+                base + "/users/*/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/**/*.lnk",
+                base + "/users/*/Desktop/*.lnk", base + "/users/Public/Desktop/*.lnk"]
+    for pattern in patterns:
+        for path in glob.glob(pattern, recursive=True):
+            parts = [x.lower() for x in os.path.relpath(path, base).split(os.sep)[:-1]]
+            if any(x in SKIPDIRS for x in parts) or SKIP.search(os.path.basename(path)):
+                continue
+            yield path, os.path.splitext(os.path.basename(path))[0]
+
+
+def exe_files():
+    base = os.path.join(PFX, "drive_c")
+    for root in ("Program Files", "Program Files (x86)"):
+        top = os.path.join(base, root)
+        if not os.path.isdir(top):
+            continue
+        for folder in sorted(os.listdir(top)):
+            if folder.lower() in SKIPDIRS or folder.lower().startswith("microsoft"):
+                continue
+            best, size = None, -1
+            for dirpath, dirs, files in os.walk(os.path.join(top, folder)):
+                if dirpath[len(top):].count(os.sep) > 3:
+                    dirs[:] = []
+                    continue
+                for f in files:
+                    if f.lower().endswith(".exe") and not SKIP.search(f):
+                        full = os.path.join(dirpath, f)
+                        try:
+                            if os.path.getsize(full) > size:
+                                best, size = full, os.path.getsize(full)
+                        except OSError:
+                            pass
+            if best:
+                yield best, os.path.splitext(os.path.basename(best))[0]
+
+
+def write_entry(key, name, target):
+    entry = os.path.join(APPS, "syz-win-" + slug(name) + ".desktop")
+    text = ("[Desktop Entry]\nType=Application\nName=%s\nComment=Windows-Programm\nIcon=wine\nCategories=Utility;\n"
+            "Exec=env WINEPREFIX=%s wine start /unix %s\nStartupWMClass=%s\n") % (
+        name, '"' + PFX + '"', '"' + target + '"', os.path.basename(target).lower())
+    os.makedirs(APPS, exist_ok=True)
+    with open(entry, "w") as f:
+        f.write(text)
+    os.chmod(entry, 0o755)
+    try:
+        desk = desktop_dir()
+        os.makedirs(desk, exist_ok=True)
+        copy = os.path.join(desk, "syz-win-" + slug(name) + ".desktop")
+        with open(copy, "w") as f:
+            f.write(text)
+        os.chmod(copy, 0o755)
+    except OSError:
+        pass
+    print("Eintrag:", name, "->", target)
+
+
+def main():
+    try:
+        with open(STATE) as f:
+            done = set(json.load(f))
+    except (OSError, ValueError):
+        done = set()
+    made = 0
+    for path, name in lnk_files():
+        if path not in done:
+            write_entry(path, name, path)
+            done.add(path)
+            made += 1
+    if not made:
+        for path, name in exe_files():
+            if path not in done:
+                write_entry(path, name, path)
+                done.add(path)
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as f:
+        json.dump(sorted(done), f)
+    try:
+        subprocess.run(["kbuildsycoca6"], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("Fehler:", error)
+EOF
+cat > $INC/usr/local/bin/syz-windows-run <<'EOF'
+#!/bin/sh
+wine start /wait /unix "$@"
+/usr/local/bin/syz-windows-menu > /dev/null 2>&1
+exit 0
+EOF
+cat > $INC/etc/xdg/autostart/syz-windows-menu.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Windows-Programme im Menue
+Exec=sh -c "sleep 45; /usr/local/bin/syz-windows-menu"
+NoDisplay=true
+EOF
 cat > $INC/usr/share/applications/syz-exe.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Windows-Programm
 Icon=wine
-Exec=wine start /unix %f
+Exec=/usr/local/bin/syz-windows-run %f
 NoDisplay=true
 MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;
 EOF
@@ -459,7 +624,8 @@ kwriteconfig6 --file ksplashrc --group KSplash --key Engine none
 kwriteconfig6 --file ksplashrc --group KSplash --key Theme None
 plasma-apply-colorscheme --accent-color '#2dd4bf'
 if [ -f /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png ]; then
-  plasma-apply-wallpaperimage /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png
+  # Als Hintergrund-Paket setzen, damit die Einstellungen es als ausgewaehlten Eintrag kennen (sonst fragen sie beim Seitenwechsel ständig nach Anwenden)
+  plasma-apply-wallpaperimage /usr/share/wallpapers/syz-himmel || plasma-apply-wallpaperimage /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png
 else
   plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
 fi
@@ -520,7 +686,8 @@ else
 fi
 
 # Stick-Betrieb und Updates
-chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic
+chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run
+chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic /usr/local/sbin/syz-claude /usr/local/sbin/syz-chatgpt
 systemctl enable syz-stick.service syz-flatpak-update.timer
 
 # Pruefen, ob alle Programme da sind, die der Store startet
@@ -536,6 +703,14 @@ chmod +x /etc/skel/Desktop/arbeitsplatz.desktop /etc/skel/Desktop/papierkorb.des
 apt-get purge -y firefox-esr || true
 chmod +x /usr/local/sbin/syz-chrome /usr/local/bin/syz-chrome-open /etc/skel/Desktop/google-chrome.desktop
 systemctl enable syz-chrome.timer
+# Chrome gleich fest in die ISO einbauen. Klappt das nicht, laedt der Timer es wie bisher nach dem Start
+(
+  set +e
+  wget -q -O /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/google-chrome.deb
+  rm -f /tmp/google-chrome.deb
+  if [ -x /usr/bin/google-chrome-stable ]; then echo "CHROME EINGEBAUT"; else echo "CHROME NICHT EINGEBAUT"; fi
+) || true
 
 # Appstore: nur der SyZ Store ist sichtbar, Discover bleibt fuer Updates im Hintergrund
 chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop
