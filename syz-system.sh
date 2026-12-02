@@ -659,6 +659,30 @@ t = QTranslator()
 ok = t.load("/etc/calamares/branding/debian/lang/calamares-debian_de.qm")
 print("PASSWORT-UEBERSETZUNG:", ok, t.translate("Page_UserSetup", "Choose a password to keep your account safe."))
 CHK
+  # Calamares' eigene Uebersetzung hat Vorrang vor der Branding-Uebersetzung. Daher den Quelltext im Benutzer-Modul gleich lang auf Deutsch ersetzen (ohne Uebersetzung wird er unveraendert angezeigt)
+  python3 - <<'PWPATCH'
+import os
+alt = b"Choose a password to keep your account safe."
+neu = "Passwort zum Sichern des Kontos (optional).".encode("utf-8")
+assert len(neu) <= len(alt), (len(neu), len(alt))
+neu = neu + b"\0" * (len(alt) - len(neu))
+n = 0
+for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            if os.path.islink(p) or ".so" not in f or "calamares" not in p.lower():
+                continue
+            try:
+                b = open(p, "rb").read()
+            except Exception:
+                continue
+            if alt in b:
+                open(p, "wb").write(b.replace(alt, neu))
+                n += 1
+                print("PASSWORT-SATZ GEPATCHT:", p)
+print("PASSWORT-SATZ DATEIEN:", n)
+PWPATCH
 ) || true
 python3 - <<'PY'
 import os
@@ -717,6 +741,26 @@ exec /usr/bin/plasma-discover.real "$@"
 WRAP2
 chmod 755 /usr/bin/plasma-discover
 test -x /usr/bin/plasma-discover.real
+# Installationsprogramm: der USB-Stick, von dem SyZ OS laeuft, wird nicht zur Auswahl angeboten (schreibgeschuetzte Laufwerke blendet es aus)
+test -x /usr/bin/calamares
+dpkg-divert --local --rename --divert /usr/bin/calamares.real --add /usr/bin/calamares
+cat > /usr/bin/calamares <<'WRAP3'
+#!/bin/sh
+STICK=""
+QUELLE=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null || findmnt -n -o SOURCE /usr/lib/live/mount/medium 2>/dev/null)
+if [ -n "$QUELLE" ] && [ -b "$QUELLE" ]; then
+  P=$(lsblk -n -o PKNAME "$QUELLE" 2>/dev/null | head -n 1)
+  [ -z "$P" ] && P=$(basename "$QUELLE")
+  case "$P" in sr*|loop*|"") ;; *) [ "$(blockdev --getro /dev/$P 2>/dev/null)" = 0 ] && STICK=/dev/$P ;; esac
+fi
+[ -n "$STICK" ] && blockdev --setro "$STICK" 2>/dev/null
+/usr/bin/calamares.real "$@"
+RC=$?
+[ -n "$STICK" ] && blockdev --setrw "$STICK" 2>/dev/null
+exit $RC
+WRAP3
+chmod 755 /usr/bin/calamares
+test -x /usr/bin/calamares.real
 /usr/local/sbin/syz-mo
 # Installationsprogramm: wo steht der Passwort-Text? (nur Diagnose)
 python3 - <<'DIAG'
