@@ -504,7 +504,7 @@ def installed(disk, uefi, password):
         gone = vm.sh("SYZ_UNINSTALL_YES=1 plasma-discover --application appstream://org.kde.kcalc.desktop; test -f /usr/share/applications/org.kde.kcalc.desktop && echo NOCH_DA || echo WEG", 300)[1]
         check("Deinstallieren: Programm ist weg", "wurde entfernt" in gone and "WEG" in gone and "NOCH_DA" not in gone, gone[-400:])
         keep = vm.sh("SYZ_UNINSTALL_YES=1 plasma-discover --application appstream://syz-store.desktop; ls /usr/local/bin/syz-store")[1]
-        check("Deinstallieren: Systemprogramm bleibt", "gehört zu SyZ OS" in keep and "/usr/local/bin/syz-store" in keep, keep[-300:])
+        check("Deinstallieren: Systemprogramm bleibt", "zu SyZ OS und kann nicht entfernt werden" in keep and "/usr/local/bin/syz-store" in keep, keep[-300:])
         vm.sh("ls /etc/sddm.conf.d /etc/sddm.conf; cat /etc/sddm.conf /etc/sddm.conf.d/*.conf")
         vm.sh("ls /usr/share/wallpapers; ls /home/test/Desktop; cat /etc/apt/sources.list")
         vm.sh("cat /sys/block/sda/queue/rotational; udevadm test /sys/block/sda 2>&1 | grep -i hdparm")
