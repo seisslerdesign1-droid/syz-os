@@ -21,8 +21,10 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import urllib.request
 
 HOME = os.path.expanduser("~")
 LUTRIS = shutil.which("lutris") or "/usr/games/lutris"
@@ -271,6 +273,64 @@ def check_prefix(directory):
     return result
 
 
+GE_DIR = os.path.join(HOME, ".local/share/syz/ge")
+
+
+def ge_wine():
+    """Pfad zu wine64 aus GE-Proton, falls schon geladen."""
+    for p in sorted(glob.glob(os.path.join(GE_DIR, "*", "files", "bin", "wine64"))):
+        return p
+    return None
+
+
+def ensure_ge():
+    """GE-Proton (Wine fuer Spiele) einmalig laden. Rueckgabe Pfad zu wine64 oder None."""
+    found = ge_wine()
+    if found:
+        return found
+    notify("Wine fuer Spiele wird einmalig geladen (ca. 500 MB). Das Spiel startet danach von selbst.")
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest",
+                                     headers={"User-Agent": "syz-windows"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.load(r)
+        url = [a["browser_download_url"] for a in data["assets"] if a["name"].endswith(".tar.gz")][0]
+        os.makedirs(GE_DIR, exist_ok=True)
+        tmp = os.path.join(GE_DIR, "ge.tar.gz")
+        req = urllib.request.Request(url, headers={"User-Agent": "syz-windows"})
+        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        with tarfile.open(tmp) as t:
+            t.extractall(GE_DIR, filter="data")
+        os.remove(tmp)
+    except Exception as e:
+        notify("Wine fuer Spiele konnte nicht geladen werden (%s). Es wird das normale Wine benutzt." % e)
+        return None
+    return ge_wine()
+
+
+def use_ge(game_id, wine64, prefix):
+    """Spiel in Lutris auf GE-Proton umstellen und die Mauseingabe von Wine auf die einfache Art setzen."""
+    try:
+        con = sqlite3.connect(LUTRIS_DB)
+        row = con.execute("select configpath from games where id = ?", (int(game_id),)).fetchone()
+        con.close()
+        if row and row[0]:
+            yml = os.path.join(HOME, ".config/lutris/games", row[0] + ".yml")
+            text = open(yml, encoding="utf-8").read()
+            text = re.sub(r"\n  custom_wine_path: .*", "", text)
+            text = re.sub(r"\n  version: .*", "\n  version: custom\n  custom_wine_path: %s" % json.dumps(wine64), text, count=1)
+            with open(yml, "w", encoding="utf-8") as f:
+                f.write(text)
+    except (OSError, sqlite3.Error, ValueError):
+        pass
+    try:
+        subprocess.run([wine64, "reg", "add", "HKCU\\Software\\Wine\\X11 Driver", "/v", "UseXInput2", "/d", "N", "/f"],
+                       env=dict(os.environ, WINEPREFIX=prefix, **ENV_QUIET), capture_output=True, timeout=90)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def run_game(game_id):
     """Startet ein Spiel ueber Lutris. Bricht es sofort ab, kommt eine verstaendliche Meldung mit Protokoll."""
     os.makedirs(LOGDIR, exist_ok=True)
@@ -283,6 +343,10 @@ def run_game(game_id):
         con.close()
         if row and row[0]:
             subprocess.run(["wineserver", "-k"], env=dict(os.environ, WINEPREFIX=row[0]), capture_output=True, timeout=20)
+        if row and row[0]:
+            wine64 = ensure_ge()
+            if wine64:
+                use_ge(game_id, wine64, row[0])
     except (OSError, subprocess.SubprocessError, sqlite3.Error, ValueError):
         pass
     with open(log, "w", encoding="utf-8") as f:
