@@ -42,7 +42,6 @@ APPS = [
     ("thunderbird", "Thunderbird", "Internet", "E-Mail-Programm", "mail email e-mail outlook", "thunderbird"),
     ("com.valvesoftware.Steam", "Steam", "Spiele", "Spiele kaufen und spielen", "games valve", ""),
     ("epic", "Epic Games Launcher", "Spiele", "Der offizielle Launcher von Epic", "epic fortnite", ""),
-    ("org.prismlauncher.PrismLauncher", "Prism Launcher", "Spiele", "Starter für Minecraft", "minecraft", ""),
     ("claude", "Claude", "Chat", "Der KI-Assistent von Anthropic: fragen, schreiben, programmieren",
      "ki ai assistent anthropic chatbot kuenstliche intelligenz", ""),
     ("chatgpt", "ChatGPT", "Chat", "Der KI-Assistent von OpenAI: fragen, schreiben, programmieren",
@@ -56,7 +55,6 @@ APPS = [
     ("org.kde.kdenlive", "Kdenlive", "Medien", "Videos schneiden", "videoschnitt", ""),
     ("org.audacityteam.Audacity", "Audacity", "Medien", "Ton aufnehmen und schneiden", "audio", ""),
     ("org.libreoffice.LibreOffice", "LibreOffice", "Büro", "Texte, Tabellen, Präsentationen", "office word excel powerpoint", "libreoffice"),
-    ("org.onlyoffice.desktopeditors", "ONLYOFFICE", "Büro", "Büroprogramm für Office-Dateien", "office word excel", ""),
     ("org.gimp.GIMP", "GIMP", "Kreativ", "Bilder bearbeiten", "foto photoshop", ""),
     ("org.inkscape.Inkscape", "Inkscape", "Kreativ", "Vektorgrafiken zeichnen", "zeichnen svg", ""),
     ("org.blender.Blender", "Blender", "Kreativ", "3D-Modelle und Animationen", "3d", ""),
@@ -66,12 +64,8 @@ APPS = [
     ("com.dropbox.Client", "Dropbox", "Internet", "Cloud-Speicher: Dateien auf allen Geräten", "cloud sync speicher dateien online backup", ""),
     ("io.github.benjamimgois.goverlay", "GOverlay (FPS-Anzeige)", "Spiele",
      "FPS und Leistung im Spiel anzeigen (MangoHud)", "fps bildrate bilder pro sekunde leistung overlay mangohud hud anzeige temperatur", ""),
-    ("net.davidotek.pupgui2", "ProtonUp-Qt", "Spiele", "Neue Proton-Versionen für Windows-Spiele in Steam",
-     "proton wine kompatibilitaet windows spiele laufen", ""),
-    ("com.usebottles.bottles", "Bottles", "Werkzeuge", "Windows-Programme ausführen", "wine windows exe programme laufen", ""),
     ("com.bitwarden.desktop", "Bitwarden", "Werkzeuge", "Passwörter sicher speichern", "passwort passwoerter sicherheit manager tresor", ""),
     ("fr.handbrake.ghb", "HandBrake", "Medien", "Videos umwandeln und verkleinern", "video konvertieren umwandeln film", ""),
-    ("org.kde.krita", "Krita", "Kreativ", "Digital malen und zeichnen", "malen zeichnen illustration bild", ""),
     ("syz-pdf", "PDF-Viewer", "Büro", "PDFs öffnen, beschriften, unterschreiben und drucken",
      "pdf unterschrift acrobat lesen drucken dokument", "syz-pdf"),
 ]
@@ -680,18 +674,26 @@ class Store(QWidget):
 
     def shortcut(self, key, add):
         target = os.path.join(desktop_dir(), key + ".desktop")
+        menu = os.path.join(MENU_DIR, key + ".desktop")
         source = package_desktop(SPECIAL[key][0]) if key in SPECIAL and add else os.path.join(EXPORTS, key + ".desktop")
         try:
             if add and os.path.exists(source):
                 os.makedirs(desktop_dir(), exist_ok=True)
                 shutil.copyfile(source, target)
                 self.fix_icon(target, key)
+                add_remove_action(target, key, self.known[key][1])
                 os.chmod(target, 0o755)
-            elif not add and os.path.exists(target):
-                os.remove(target)
+                os.makedirs(MENU_DIR, exist_ok=True)
+                shutil.copyfile(target, menu)
+            elif not add:
+                for path in (target, menu):
+                    if os.path.exists(path):
+                        os.remove(path)
         except OSError as error:
             print(error, file=sys.stderr)
-        if shutil.which("kbuildsycoca6"):
+        if shutil.which("syz-deinstall"):
+            QProcess.startDetached("syz-deinstall", ["--scan"])
+        elif shutil.which("kbuildsycoca6"):
             QProcess.startDetached("kbuildsycoca6", [])
 
     def closeEvent(self, event):
@@ -700,6 +702,73 @@ class Store(QWidget):
                 self, "Bitte warten", "Es läuft noch etwas. Du kannst das Fenster minimieren "
                 "oder die Installation zuerst mit „Abbrechen“ beenden.")
             event.ignore()
+
+
+MENU_DIR = os.path.expanduser("~/.local/share/applications")
+
+
+def add_remove_action(path, key, name):
+    """Rechtsklick-Eintrag „Deinstallieren“ in eine Desktop-Datei schreiben."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = f.read().rstrip("\n").split("\n")
+    out, done = [], False
+    for line in lines:
+        if line.startswith("Actions=") and not done and not out[-1:] == [""] and "[Desktop Action" not in "".join(out):
+            line = line.rstrip(";") + ";Remove;"
+            done = True
+        out.append(line)
+    if not done:
+        for i, line in enumerate(out):
+            if line.startswith("[Desktop Entry]"):
+                out.insert(i + 1, "Actions=Remove;")
+                break
+    out += ["", "[Desktop Action Remove]", "Name=Deinstallieren", "Icon=edit-delete",
+            "Exec=syz-store --remove %s" % key]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+
+
+def remove_app(key):
+    """Rechtsklick > Deinstallieren: Rueckfrage mit Name und Symbol, dann entfernen."""
+    app = QApplication(sys.argv)
+    german_buttons(app)
+    known = {a[0]: a for a in APPS}
+    name = known[key][1] if key in known else key
+    for folder in (MENU_DIR, EXPORTS):
+        path = os.path.join(folder, key + ".desktop")
+        if key not in known and os.path.exists(path):
+            for line in open(path, encoding="utf-8", errors="replace"):
+                if line.startswith("Name="):
+                    name = line[5:].strip()
+                    break
+    box = QMessageBox()
+    box.setWindowTitle("Deinstallieren")
+    box.setText(name + " wirklich deinstallieren?")
+    icon = os.path.join(ICONS, key + ".png")
+    if os.path.exists(icon):
+        box.setIconPixmap(QPixmap(icon).scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio,
+                                               Qt.TransformationMode.SmoothTransformation))
+    yes = box.addButton("Deinstallieren", QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    if box.clickedButton() is not yes:
+        return 0
+    if key in SPECIAL:
+        program, args = as_root([SPECIAL[key][1], "remove"])
+    else:
+        program, args = "flatpak", ["uninstall", "-y", "--system", key]
+    code = subprocess.run([program] + args, capture_output=True).returncode
+    if code == 0:
+        for path in (os.path.join(desktop_dir(), key + ".desktop"), os.path.join(MENU_DIR, key + ".desktop")):
+            if os.path.exists(path):
+                os.remove(path)
+        if shutil.which("kbuildsycoca6"):
+            subprocess.run(["kbuildsycoca6"], capture_output=True)
+        if shutil.which("notify-send"):
+            subprocess.run(["notify-send", "SyZ OS", name + " wurde deinstalliert."])
+    else:
+        QMessageBox.warning(None, "Hat nicht geklappt", name + " konnte nicht entfernt werden.")
+    return 0
 
 
 def selftest(folder):
@@ -773,7 +842,7 @@ def selftest(folder):
     store.refresh()
     cards = {c.app[0]: c for c in store.cards}
     assert not cards["epic"].cancel.isHidden() and not cards["com.valvesoftware.Steam"].cancel.isHidden()
-    assert cards["org.prismlauncher.PrismLauncher"].cancel.isHidden()
+    assert cards["org.mozilla.firefox"].cancel.isHidden()
     shot("store-laeuft.png")
     cards["com.valvesoftware.Steam"].cancel.click()
     assert store.queue == []
@@ -806,6 +875,8 @@ def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
         selftest(sys.argv[2])
         return 0
+    if len(sys.argv) > 2 and sys.argv[1] == "--remove":
+        return remove_app(sys.argv[2])
     app = QApplication(sys.argv)
     app.setApplicationName("syz-store")
     app.setDesktopFileName("syz-store")
