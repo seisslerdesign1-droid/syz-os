@@ -8,6 +8,7 @@ Danach gibt es einen Eintrag im Menue und auf dem Desktop mit dem echten Symbol.
 
 Aufrufe:
   syz-windows <datei>          Assistent
+  syz-windows --run <id>       Spiel ueber Lutris starten (mit Meldung bei sofortigem Abbruch)
   syz-windows --scan           nur neue Eintraege aus Wine uebernehmen (Standardordner)
   syz-windows --remove <name>  Programm deinstallieren (mit Rueckfrage)
   syz-windows --selftest       Pruefung ohne Fenster
@@ -34,7 +35,8 @@ SKIP = re.compile(r"(unins|uninstall|deinstall|setup|install|crash|report|redist
 SKIPDIRS = {"accessories", "zubehoer", "zubehör", "wine", "startup", "autostart", "system tools", "windows nt",
             "common files", "internet explorer", "windows media player", "windows defender", "windows mail",
             "windows photo viewer", "microsoft.net", "uninstall information"}
-ENV_QUIET = {"WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mscoree,mshtml="}
+ENV_QUIET = {"WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mshtml="}  # Mono (.NET) bleibt an, sonst laufen viele Launcher nicht
+LOGDIR = os.path.join(HOME, ".local/share/syz/logs")
 
 
 def slug(name):
@@ -181,11 +183,15 @@ def wine_menu_files():
 def adopt_wine_entries(before, categories="Utility;"):
     """Neue Eintraege, die Wine selbst angelegt hat (mit echtem Symbol), in das Menue uebernehmen."""
     made = []
+    game_prefixes = [i.get("prefix") for i in registry().values() if i.get("kind") == "spiel" and i.get("prefix")]
     for path in sorted(wine_menu_files() - before):
         v = parse_desktop(path)
         name = v.get("Name", "")
         exec_line = v.get("Exec", "")
         if not name or not exec_line or SKIP.search(name):
+            continue
+        if any(p in exec_line for p in game_prefixes) or os.path.exists(os.path.join(APPS, "syz-win-" + slug(name) + ".desktop")) \
+                and "lutris" in parse_desktop(os.path.join(APPS, "syz-win-" + slug(name) + ".desktop")).get("Exec", ""):
             continue
         icon = resolve_icon(v.get("Icon", ""), None, name)
         made.append(write_entry(name, exec_line, icon, categories, wmclass=v.get("StartupWMClass", "")))
@@ -233,13 +239,55 @@ def wine_env(prefix):
     return env
 
 
+def prepare_prefix(directory, games=False):
+    """Windows-Umgebung anlegen: Mono (.NET) kommt aus dem System, bei Spielen dazu DXVK und VKD3D (Grafik fuer die Radeon)."""
+    env = wine_env(directory)
+    if not os.path.isdir(os.path.join(directory, "drive_c")):
+        subprocess.run(["wineboot", "-u"], env=env, timeout=900)
+        subprocess.run(["wineserver", "-w"], env=env, timeout=120)
+    if games and shutil.which("winetricks") and not os.path.exists(os.path.join(directory, ".syz-grafik")):
+        try:
+            subprocess.run(["winetricks", "-q", "dxvk", "vkd3d"], env=dict(env, WINETRICKS_SUPER_QUIET="1"),
+                           capture_output=True, timeout=420)
+            open(os.path.join(directory, ".syz-grafik"), "w").close()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return check_prefix(directory)
+
+
+def check_prefix(directory):
+    """Selbstpruefung: Fehlendes steht im Protokoll, damit niemand raten muss."""
+    base = os.path.join(directory, "drive_c", "windows")
+    result = {
+        "mono": os.path.isdir(os.path.join(base, "mono")) or os.path.exists(os.path.join(base, "system32", "mscoree.dll")),
+        "dxvk": os.path.exists(os.path.join(directory, ".syz-grafik")),
+    }
+    try:
+        os.makedirs(LOGDIR, exist_ok=True)
+        with open(os.path.join(LOGDIR, "umgebung.log"), "a", encoding="utf-8") as f:
+            f.write("%s %s mono=%s dxvk=%s\n" % (time.strftime("%F %T"), directory, result["mono"], result["dxvk"]))
+    except OSError:
+        pass
+    return result
+
+
+def run_game(game_id):
+    """Startet ein Spiel ueber Lutris. Bricht es sofort ab, kommt eine verstaendliche Meldung mit Protokoll."""
+    os.makedirs(LOGDIR, exist_ok=True)
+    log = os.path.join(LOGDIR, "spiel-%s.log" % game_id)
+    start = time.time()
+    with open(log, "w", encoding="utf-8") as f:
+        code = subprocess.run([LUTRIS, "lutris:rungameid/%s" % game_id], stdout=f, stderr=subprocess.STDOUT).returncode
+    if code != 0 and time.time() - start < 20:
+        notify("Das Spiel hat sich sofort beendet. Das Protokoll liegt unter %s" % log)
+    return 0
+
+
 def install_program(path, name):
     prefix = os.path.join(DATA, slug(name))
     os.makedirs(prefix, exist_ok=True)
     env = wine_env(prefix)
-    first = not os.path.isdir(os.path.join(prefix, "drive_c"))
-    if first:
-        subprocess.run(["wineboot", "-u"], env=env, timeout=900)
+    prepare_prefix(prefix)
     before_menu = wine_menu_files()
     before_exes = set(program_exes(prefix).values())
     if path.lower().endswith(".msi"):
@@ -288,7 +336,8 @@ def lutris_add(name, key, directory, exe):
     configpath = "%s-%d" % (key, int(time.time()))
     cfg_dir = os.path.join(HOME, ".config/lutris/games")
     os.makedirs(cfg_dir, exist_ok=True)
-    text = ("game:\n  exe: %s\n  prefix: %s\n  arch: win64\nwine:\n  version: system\n  dxvk: false\n  vkd3d: false\n"
+    text = ("game:\n  exe: %s\n  prefix: %s\n  arch: win64\n"
+            "wine:\n  version: system\n  dxvk: false\n  vkd3d: false\n"
             % (json.dumps(exe), json.dumps(directory)))
     with open(os.path.join(cfg_dir, configpath + ".yml"), "w", encoding="utf-8") as f:
         f.write(text)
@@ -310,15 +359,21 @@ def install_game(path, name):
     directory = os.path.join(HOME, "Games", key)
     os.makedirs(directory, exist_ok=True)
     env = wine_env(directory)
-    if not os.path.isdir(os.path.join(directory, "drive_c")):
-        subprocess.run(["wineboot", "-u"], env=env, timeout=900)
+    prepare_prefix(directory, games=True)
     before_exes = set(program_exes(directory).values())
+    before_menu = wine_menu_files()
     if path.lower().endswith(".msi"):
         cmd = ["wine", "msiexec", "/i", path]
     else:
         cmd = ["wine", "start", "/wait", "/unix", path]
     subprocess.run(cmd, env=env)
     time.sleep(3)
+    # Eintraege, die Wine selbst angelegt hat, starten ueber Wine: weg damit, der Start laeuft ueber Lutris
+    for extra in wine_menu_files() - before_menu:
+        try:
+            os.remove(extra)
+        except OSError:
+            pass
     exes = [e for e in program_exes(directory).values() if e not in before_exes]
     if not exes:
         exes = list(program_exes(directory).values())
@@ -335,7 +390,7 @@ def install_game(path, name):
                               "entries": [slug(game_name)]})
         return [entry]
     game_id, configpath = added
-    entry = write_entry(game_name, "%s lutris:rungameid/%d" % (LUTRIS, game_id), icon, "Game;", "Windows-Spiel")
+    entry = write_entry(game_name, "/usr/local/bin/syz-windows --run %d" % game_id, icon, "Game;", "Windows-Spiel")
     register(slug(name), {"name": game_name, "kind": "spiel", "prefix": directory, "game_id": game_id,
                           "configpath": configpath, "entries": [slug(game_name)]})
     return [entry]
@@ -502,6 +557,8 @@ def main(argv):
         return 1
     if argv[1] == "--remove" and len(argv) > 2:
         return remove_program(argv[2])
+    if argv[1] == "--run" and len(argv) > 2:
+        return run_game(argv[2])
     if argv[1] == "--scan":
         adopt_wine_entries(set())
         return 0
