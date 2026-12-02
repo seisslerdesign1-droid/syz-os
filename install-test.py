@@ -499,6 +499,8 @@ def installed(disk, uefi, password):
         check("PDF-Viewer: Selbsttest", "SELFTEST OK" in vm.sh("QT_QPA_PLATFORM=offscreen python3 /usr/local/bin/syz-pdf --selftest /tmp/pdftest 2>&1 | tail -n 5", 180)[1])
         check("Bildschirm geht nie aus (Energie-Einstellung kommt an)", "TurnOffDisplayWhenIdle=false" in vm.sh("kreadconfig6 --file powerdevilrc --group AC --group Display --key TurnOffDisplayWhenIdle; cat /home/test/.config/powerdevilrc /etc/xdg/powerdevilrc 2>&1")[1] and "TurnOffDisplayWhenIdle=true" not in vm.sh("cat /home/test/.config/powerdevilrc /etc/xdg/powerdevilrc 2>&1")[1])
         check("Installer: Passwort-Satz mit (optional) vorhanden", "calamares-debian_de.qm" in vm.sh("ls /etc/calamares/branding/debian/lang/ 2>&1; grep -c . /etc/calamares/branding/debian/lang/calamares-debian_de.qm 2>&1")[1])
+        check("Zahnrad-Symbol bei den Systemeinstellungen", "syz-zahnrad" in vm.sh("grep -h '^Icon=' /usr/share/applications/systemsettings.desktop /usr/share/applications/org.kde.systemsettings.desktop 2>&1; ls /usr/share/icons/hicolor/scalable/apps/syz-zahnrad.svg 2>&1")[1])
+        check("Systemueberwachung hat die Seite Hardware", "hardware.page" in vm.sh("find /usr/share -name hardware.page 2>&1")[1])
         check("PDF-Viewer ist Standard fuer PDF", "syz-pdf.desktop" in vm.sh("grep application/pdf /etc/xdg/mimeapps.list")[1])
         vm.sh("python3 /usr/local/sbin/syz-mo; grep -l -a 'Uninstall or Manage Add-Ons' /usr/share/locale/de/LC_MESSAGES/*.mo; grep -c -a 'Erweiterungen verwalten' /usr/share/locale/de/LC_MESSAGES/libkicker.mo")
         vm.sh("ls /usr/bin/plasma-discover*; head -n 5 /usr/bin/plasma-discover")
