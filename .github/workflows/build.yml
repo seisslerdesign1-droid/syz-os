@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [build.sh, syz-system.sh, logo.svg, syz-store.py, syz-flatpak.py, syz-epic.py, .github/workflows/build.yml]
+    paths: [build.sh, syz-system.sh, logo.svg, syz-store.py, syz-flatpak.py, syz-epic.py, syz-claude.py, syz-chatgpt.py, .github/workflows/build.yml]
 permissions:
   contents: write
 jobs:
