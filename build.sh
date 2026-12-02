@@ -111,6 +111,15 @@ cat > /tmp/wallpaper.svg <<EOF
 </svg>
 EOF
 rsvg-convert /tmp/wallpaper.svg -o $INC/usr/share/wallpapers/syz/wallpaper.png
+# Zwei weitere Hintergruende (Bilder 32365.png und 32366.png im Repository), auswaehlbar in den Einstellungen
+for w in "syz-himmel 32367.png SyZ_Himmel" "syz-blaugruen 32366.png SyZ_Blau-Grün" "syz-schwarz 32365.png SyZ_Schwarz"; do
+  set -- $w
+  if [ -f "$SRC/$2" ]; then
+    mkdir -p $INC/usr/share/wallpapers/$1/contents/images
+    cp "$SRC/$2" $INC/usr/share/wallpapers/$1/contents/images/1672x941.png
+    printf '{"KPlugin":{"Authors":[{"Name":"SyZ"}],"Id":"%s","Name":"%s"}}\n' "$1" "$(echo $3 | tr _ ' ')" > $INC/usr/share/wallpapers/$1/metadata.json
+  fi
+done
 
 # Appstore: Flathub
 wget -O $INC/etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -449,7 +458,11 @@ plasma-apply-colorscheme BreezeDark
 kwriteconfig6 --file ksplashrc --group KSplash --key Engine none
 kwriteconfig6 --file ksplashrc --group KSplash --key Theme None
 plasma-apply-colorscheme --accent-color '#2dd4bf'
-plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
+if [ -f /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png ]; then
+  plasma-apply-wallpaperimage /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png
+else
+  plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
+fi
 # Taskleiste: Menueknopf und Symbole in der Mitte, Uhr und Statussymbole rechts
 JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
 var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2); p.floating = false;
@@ -535,7 +548,9 @@ find /usr/lib -path '*plugins/discover/kns-backend.so' -delete
 
 # Anmelde- und Startbildschirm
 if [ -d /usr/share/sddm/themes/breeze ]; then
-  printf '[General]\nbackground=/usr/share/wallpapers/syz/wallpaper.png\n' > /usr/share/sddm/themes/breeze/theme.conf.user
+  BG=/usr/share/wallpapers/syz/wallpaper.png
+  [ -f /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png ] && BG=/usr/share/wallpapers/syz-himmel/contents/images/1672x941.png
+  printf '[General]\nbackground=%s\n' "$BG" > /usr/share/sddm/themes/breeze/theme.conf.user
 fi
 # Startbildschirm: Logo in der Mitte, Ladekreis direkt darunter
 THEME=/usr/share/plymouth/themes/syz
