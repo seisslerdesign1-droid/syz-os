@@ -405,7 +405,7 @@ EOF
 # Einstellungen: Deutsch, sofort herunterfahren, keine Passwort-Meldung, keine Dateiindizierung
 mkdir -p $INC/etc/skel/.config/autostart $INC/etc/systemd/system.conf.d $INC/etc/default/grub.d
 printf '[Formats]\nLANG=de_DE.UTF-8\n\n[Translations]\nLANGUAGE=de\n' > $INC/etc/skel/.config/plasma-localerc
-printf '[General]\nconfirmLogout=false\n' | tee $INC/etc/skel/.config/ksmserverrc > $INC/etc/xdg/ksmserverrc
+printf '[General]\nconfirmLogout=false\nloginMode=emptySession\n' | tee $INC/etc/skel/.config/ksmserverrc > $INC/etc/xdg/ksmserverrc
 printf '[Wallet]\nEnabled=false\nFirst Use=false\n' | tee $INC/etc/skel/.config/kwalletrc > $INC/etc/xdg/kwalletrc
 printf '[Basic Settings]\nIndexing-Enabled=false\n' > $INC/etc/skel/.config/baloofilerc
 printf '[Desktop Entry]\nHidden=true\n' > $INC/etc/skel/.config/autostart/org.kde.discover.notifier.desktop
@@ -719,6 +719,7 @@ apt-get install -y wine wine64 wine32:i386 winetricks
 # Windows-Assistent: Symbole aus .exe-Dateien holen, Spiele ueber Lutris
 apt-get install -y icoutils
 apt-get install -y lutris || echo "LUTRIS NICHT EINGEBAUT"
+apt-get install -y plasma-session-x11 || echo "X11-SITZUNG NICHT EINGEBAUT"
 # Wine Mono (.NET) fest einbauen: Wine installiert es beim Anlegen jeder Windows-Umgebung selbst aus diesem Ordner
 mkdir -p /usr/share/wine/mono
 for v in 10.0.0 9.4.0; do
