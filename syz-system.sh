@@ -620,6 +620,37 @@ install -m 755 $SRCI/bootloader-config $HELPER
 BRAND=/etc/calamares/branding/debian
 test -f $BRAND/branding.desc
 cp $SRCI/branding.desc $SRCI/show.qml $SRCI/syz.png $SRCI/welcome.png $BRAND/
+# Passwort-Satz im Installationsprogramm: "(optional)" einfuegen (eigene Uebersetzungsdatei, fehlerfrei auch wenn es nicht klappt)
+(
+  set +e
+  mkdir -p $BRAND/lang
+  cat > /tmp/syz-pw.ts <<'TS'
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context><name>Page_UserSetup</name><message><source>Choose a password to keep your account safe.</source><translation>Wählen Sie (optional) ein Passwort, um Ihr Konto zu sichern.</translation></message></context>
+</TS>
+TS
+  LR=""
+  for c in /usr/lib/qt6/bin/lrelease /usr/bin/lrelease6 /usr/bin/lrelease-qt6; do [ -x "$c" ] && LR="$c" && break; done
+  NEU=0
+  if [ -z "$LR" ]; then
+    apt-get update -qq; apt-get install -y qt6-l10n-tools && NEU=1
+    for c in /usr/lib/qt6/bin/lrelease /usr/bin/lrelease6 /usr/bin/lrelease-qt6; do [ -x "$c" ] && LR="$c" && break; done
+  fi
+  echo "LRELEASE: $LR"
+  [ -n "$LR" ] && "$LR" /tmp/syz-pw.ts -qm $BRAND/lang/calamares-debian_de.qm
+  [ "$NEU" = 1 ] && apt-get purge -y qt6-l10n-tools
+  ls -l $BRAND/lang
+  python3 - <<'CHK'
+import sys
+from PyQt6.QtCore import QCoreApplication, QTranslator
+app = QCoreApplication(sys.argv)
+t = QTranslator()
+ok = t.load("/etc/calamares/branding/debian/lang/calamares-debian_de.qm")
+print("PASSWORT-UEBERSETZUNG:", ok, t.translate("Page_UserSetup", "Choose a password to keep your account safe."))
+CHK
+) || true
 python3 - <<'PY'
 import os
 import re
