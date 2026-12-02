@@ -180,6 +180,12 @@ install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
 install -m 755 "$SRC/syz-windows.py" $INC/usr/local/bin/syz-windows
 install -m 755 "$SRC/syz-deinstall.py" $INC/usr/local/bin/syz-deinstall
 printf '[Desktop Entry]\nType=Application\nName=SyZ Deinstallieren\nExec=sh -c "sleep 20; /usr/local/bin/syz-deinstall --scan"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-deinstall.desktop
+# SyZ Update: Fenster, Menueeintrag, Symbol auf dem Desktop, im Hintergrund Pruefung auf Neues
+install -m 755 "$SRC/syz-update.py" $INC/usr/local/bin/syz-update
+echo "${BUILD_NUMBER:-0}" > $INC/etc/syz-build
+printf '[Desktop Entry]\nType=Application\nName=SyZ Update\nGenericName=Aktualisieren\nComment=SyZ OS auf den neuesten Stand bringen\nIcon=syz-start\nExec=/usr/local/bin/syz-update\nCategories=System;Settings;\nKeywords=update;aktualisieren;\n' > $INC/usr/share/applications/syz-update.desktop
+cp $INC/usr/share/applications/syz-update.desktop $INC/etc/skel/Desktop/syz-update.desktop
+printf '[Desktop Entry]\nType=Application\nName=SyZ Update Pruefung\nExec=sh -c "sleep 120; /usr/local/bin/syz-update --check"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-update-check.desktop
 install -m 755 "$SRC/syz-claude.py" $INC/usr/local/sbin/syz-claude
 # Claude: Symbol fuer den Store aus dem offiziellen Paket (klappt das nicht, zeigt der Store einen Buchstaben)
 (
@@ -713,6 +719,16 @@ apt-get install -y wine wine64 wine32:i386 winetricks
 # Windows-Assistent: Symbole aus .exe-Dateien holen, Spiele ueber Lutris
 apt-get install -y icoutils
 apt-get install -y lutris || echo "LUTRIS NICHT EINGEBAUT"
+# Wine Mono (.NET) fest einbauen: Wine installiert es beim Anlegen jeder Windows-Umgebung selbst aus diesem Ordner
+mkdir -p /usr/share/wine/mono
+for v in 10.0.0 9.4.0; do
+  if wget -q -O /usr/share/wine/mono/wine-mono-$v-x86.msi "https://dl.winehq.org/wine/wine-mono/$v/wine-mono-$v-x86.msi" && [ -s /usr/share/wine/mono/wine-mono-$v-x86.msi ]; then
+    echo "MONO-OK $v"
+  else
+    rm -f /usr/share/wine/mono/wine-mono-$v-x86.msi
+    echo "MONO-FEHLT $v"
+  fi
+done
 
 # Firewall
 sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
@@ -743,7 +759,7 @@ else
 fi
 
 # Stick-Betrieb und Updates
-chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows /usr/local/bin/syz-deinstall
+chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows /usr/local/bin/syz-deinstall /usr/local/bin/syz-update
 chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic /usr/local/sbin/syz-claude /usr/local/sbin/syz-chatgpt
 systemctl enable syz-stick.service syz-flatpak-update.timer
 
@@ -770,7 +786,7 @@ systemctl enable syz-chrome.timer
 ) || true
 
 # Appstore: nur der SyZ Store ist sichtbar, Discover bleibt fuer Updates im Hintergrund
-chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop
+chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop /etc/skel/Desktop/syz-update.desktop
 mkdir -p /var/lib/flatpak/exports/share/applications
 STORE=/usr/share/applications/org.kde.discover.desktop
 if [ -f $STORE ]; then
