@@ -11,7 +11,7 @@ apt-get install -y live-build librsvg2-bin wget ca-certificates python3-pyqt6 fo
 
 PACKAGES="
 kde-plasma-desktop sddm sddm-theme-breeze plasma-nm plasma-pa powerdevil bluedevil kscreen
-plasma-systemmonitor plasma-firewall ufw plasma-discover plasma-discover-backend-flatpak
+plasma-systemmonitor pciutils plasma-firewall ufw plasma-discover plasma-discover-backend-flatpak
 plasma-discover-backend-fwupd flatpak fwupd xdg-desktop-portal-kde xdg-user-dirs
 dolphin konsole kate kcalc gwenview kde-spectacle okular ark partitionmanager kinfocenter
 thunderbird thunderbird-l10n-de vlc timeshift
@@ -171,6 +171,7 @@ cp /tmp/epicx/usr/share/icons/hicolor/256x256/apps/EpicGamesLauncher.png $ICONDI
 install -m 755 "$SRC/syz-flatpak.py" $INC/usr/local/bin/syz-flatpak
 mkdir -p $INC/usr/local/sbin
 install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
+install -m 755 "$SRC/syz-windows.py" $INC/usr/local/bin/syz-windows
 install -m 755 "$SRC/syz-claude.py" $INC/usr/local/sbin/syz-claude
 # Claude: Symbol fuer den Store aus dem offiziellen Paket (klappt das nicht, zeigt der Store einen Buchstaben)
 (
@@ -587,7 +588,7 @@ cat > $INC/usr/share/applications/syz-exe.desktop <<'EOF'
 Type=Application
 Name=Windows-Programm
 Icon=wine
-Exec=/usr/local/bin/syz-windows-run %f
+Exec=/usr/local/bin/syz-windows %f
 NoDisplay=true
 MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;
 EOF
@@ -656,6 +657,9 @@ export DEBIAN_FRONTEND=noninteractive
 dpkg --add-architecture i386
 apt-get update
 apt-get install -y wine wine64 wine32:i386 winetricks
+# Windows-Assistent: Symbole aus .exe-Dateien holen, Spiele ueber Lutris
+apt-get install -y icoutils
+apt-get install -y lutris || echo "LUTRIS NICHT EINGEBAUT"
 
 # Firewall
 sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
@@ -686,7 +690,7 @@ else
 fi
 
 # Stick-Betrieb und Updates
-chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run
+chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows
 chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic /usr/local/sbin/syz-claude /usr/local/sbin/syz-chatgpt
 systemctl enable syz-stick.service syz-flatpak-update.timer
 
