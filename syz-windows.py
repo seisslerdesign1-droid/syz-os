@@ -276,6 +276,15 @@ def run_game(game_id):
     os.makedirs(LOGDIR, exist_ok=True)
     log = os.path.join(LOGDIR, "spiel-%s.log" % game_id)
     start = time.time()
+    # Haengengebliebene Wine-Prozesse eines frueheren Starts beenden
+    try:
+        con = sqlite3.connect(LUTRIS_DB)
+        row = con.execute("select directory from games where id = ?", (int(game_id),)).fetchone()
+        con.close()
+        if row and row[0]:
+            subprocess.run(["wineserver", "-k"], env=dict(os.environ, WINEPREFIX=row[0]), capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError, sqlite3.Error, ValueError):
+        pass
     with open(log, "w", encoding="utf-8") as f:
         code = subprocess.run([LUTRIS, "lutris:rungameid/%s" % game_id], stdout=f, stderr=subprocess.STDOUT).returncode
     if code != 0 and time.time() - start < 20:
@@ -338,6 +347,7 @@ def lutris_add(name, key, directory, exe):
     os.makedirs(cfg_dir, exist_ok=True)
     text = ("game:\n  exe: %s\n  prefix: %s\n  arch: win64\n"
             "wine:\n  version: system\n  dxvk: false\n  vkd3d: false\n"
+            "system:\n  env:\n    LANG: de_DE.UTF-8\n    LC_ALL: de_DE.UTF-8\n"
             % (json.dumps(exe), json.dumps(directory)))
     with open(os.path.join(cfg_dir, configpath + ".yml"), "w", encoding="utf-8") as f:
         f.write(text)
