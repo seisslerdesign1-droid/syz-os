@@ -230,6 +230,12 @@ done
 for f in /usr/share/applications/systemsettings.desktop /usr/share/applications/org.kde.systemsettings.desktop; do
   [ -f "$f" ] && sed -i 's/^Icon=.*/Icon=syz-zahnrad/' "$f"
 done
+# Dolphin heisst bei SyZ OS "Explorer"
+f=/usr/share/applications/org.kde.dolphin.desktop
+if [ -f "$f" ]; then
+  sed -i -E '/^\[Desktop Entry\]/,/^\[/{/^(Name|GenericName)(\[[^]]*\])?=/d}' "$f"
+  sed -i '/^\[Desktop Entry\]/a Name=Explorer\nGenericName=Dateiverwaltung' "$f"
+fi
 [ -x /usr/local/sbin/syz-mo ] && /usr/local/sbin/syz-mo > /dev/null 2>&1 || true
 exit 0
 EOF
