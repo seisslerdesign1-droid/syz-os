@@ -227,6 +227,9 @@ for f in /usr/share/applications/debian-*.desktop /usr/share/applications/calama
   [ -f "$f" ] || continue
   grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
 done
+for f in /usr/share/applications/systemsettings.desktop /usr/share/applications/org.kde.systemsettings.desktop; do
+  [ -f "$f" ] && sed -i 's/^Icon=.*/Icon=syz-zahnrad/' "$f"
+done
 [ -x /usr/local/sbin/syz-mo ] && /usr/local/sbin/syz-mo > /dev/null 2>&1 || true
 exit 0
 EOF
@@ -725,6 +728,94 @@ for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
                     print("PASSWORT-TEXT:", p, enc)
 DIAG
 
+# Seite "Hardware" in der Systemueberwachung (Strg+Alt+Entf)
+SMDIR=$(dirname "$(dpkg -L plasma-systemmonitor | grep '/overview\.page$' | head -n 1)")
+test -d "$SMDIR"
+cat > "$SMDIR/hardware.page" <<'HWPAGE'
+[page]
+actionsFace=
+icon=hwinfo
+loadType=
+margin=2
+version=1
+Title=Hardware
+
+[page][row-0]
+Title=
+heightMode=balanced
+isTitle=false
+name=row-0
+
+[page][row-0][column-0]
+name=column-0
+noMargins=
+showBackground=true
+
+[page][row-0][column-0][section-0]
+face=Face-7000000000001
+isSeparator=false
+name=section-0
+
+[page][row-0][column-1]
+name=column-1
+noMargins=
+showBackground=true
+
+[page][row-0][column-1][section-0]
+face=Face-7000000000002
+isSeparator=false
+name=section-0
+
+[page][row-0][column-2]
+name=column-2
+noMargins=
+showBackground=true
+
+[page][row-0][column-2][section-0]
+face=Face-7000000000003
+isSeparator=false
+name=section-0
+
+[Face-7000000000001][Appearance]
+chartFace=org.kde.ksysguard.textonly
+Title=Prozessor
+
+[Face-7000000000001][Sensors]
+highPrioritySensorIds=["cpu/all/name","cpu/all/coreCount","cpu/all/usage","cpu/all/averageFrequency","cpu/all/maximumFrequency","cpu/all/averageTemperature","cpu/all/maximumTemperature"]
+totalSensors=["cpu/all/usage"]
+
+[Face-7000000000002][Appearance]
+chartFace=org.kde.ksysguard.textonly
+Title=Arbeitsspeicher
+
+[Face-7000000000002][Sensors]
+highPrioritySensorIds=["memory/physical/used","memory/physical/total","memory/physical/free"]
+totalSensors=["memory/physical/used","memory/physical/total"]
+
+[Face-7000000000003][Appearance]
+chartFace=org.kde.ksysguard.textonly
+Title=Grafikkarte
+
+[Face-7000000000003][Sensors]
+highPrioritySensorIds=["gpu/(?!all).*/name","gpu/(?!all).*/usage","gpu/(?!all).*/coreFrequency","gpu/(?!all).*/memoryFrequency","gpu/(?!all).*/temperature","gpu/(?!all).*/usedVram","gpu/(?!all).*/totalVram","gpu/all/usage"]
+HWPAGE
+echo "HARDWARE-SEITE: $SMDIR/hardware.page"
+# Grosse Programme nach der Anmeldung im Hintergrund vorladen (erstes Oeffnen geht dann schneller)
+cat > /usr/local/bin/syz-warm <<'WARM'
+#!/bin/sh
+sleep 20
+find /opt/google/chrome /usr/local/bin/syz-store /usr/bin/systemsettings /usr/bin/dolphin /usr/bin/plasma-systemmonitor /usr/lib/x86_64-linux-gnu/qt6/qml -type f -size +0 -print0 2>/dev/null | head -z -n 6000 | ionice -c3 nice -n 19 xargs -0 -r cat > /dev/null 2>&1
+exit 0
+WARM
+chmod 755 /usr/local/bin/syz-warm
+cat > /etc/xdg/autostart/syz-warm.desktop <<'WARMD'
+[Desktop Entry]
+Type=Application
+Name=SyZ Vorladen
+Exec=/usr/local/bin/syz-warm
+NoDisplay=true
+X-KDE-autostart-after=panel
+WARMD
 # Schneller Start: nichts mehr, was beim Einschalten nicht gebraucht wird
 for unit in NetworkManager-wait-online.service e2scrub_reap.service cups-browsed.service cups.service avahi-daemon.service avahi-daemon.socket; do
   systemctl disable "$unit" 2>&1 || true
