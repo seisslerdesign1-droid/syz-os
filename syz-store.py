@@ -17,6 +17,9 @@ ICONS = os.environ.get("SYZ_ICONS", "/usr/share/syz/store-icons")
 EXPORTS = "/var/lib/flatpak/exports/share/applications"
 CATALOG = "/var/lib/flatpak/appstream/flathub/x86_64/active"
 EPIC = "epic-games-launcher"
+# Programme mit eigenem Installationshelfer: Kennung -> (Paketname, Helfer)
+SPECIAL = {"epic": (EPIC, "/usr/local/sbin/syz-epic"), "claude": ("claude-desktop", "/usr/local/sbin/syz-claude"),
+           "chatgpt": ("CHATGPTPAKET", "/usr/local/sbin/syz-chatgpt")}
 FLATPAK_HELPER = "/usr/local/bin/syz-flatpak"
 EVERY = "Alle Programme"
 MINE = "Installiert"
@@ -40,6 +43,10 @@ APPS = [
     ("com.valvesoftware.Steam", "Steam", "Spiele", "Spiele kaufen und spielen", "games valve", ""),
     ("epic", "Epic Games Launcher", "Spiele", "Der offizielle Launcher von Epic", "epic fortnite", ""),
     ("org.prismlauncher.PrismLauncher", "Prism Launcher", "Spiele", "Starter für Minecraft", "minecraft", ""),
+    ("claude", "Claude", "Chat", "Der KI-Assistent von Anthropic: fragen, schreiben, programmieren",
+     "ki ai assistent anthropic chatbot kuenstliche intelligenz", ""),
+    ("chatgpt", "ChatGPT", "Chat", "Der KI-Assistent von OpenAI: fragen, schreiben, programmieren",
+     "ki ai assistent openai chatbot kuenstliche intelligenz", ""),
     ("com.discordapp.Discord", "Discord", "Chat", "Chat und Sprachanrufe", "", ""),
     ("org.telegram.desktop", "Telegram", "Chat", "Nachrichten-App", "messenger", ""),
     ("us.zoom.Zoom", "Zoom", "Chat", "Videokonferenzen", "meeting video", ""),
@@ -130,9 +137,9 @@ def in_ram():
     return "boot=live" in words and "persistence" not in words
 
 
-def epic_installed():
+def package_installed(package):
     try:
-        out = subprocess.run(["dpkg-query", "-W", "-f=" + chr(36) + "{Status}", EPIC],
+        out = subprocess.run(["dpkg-query", "-W", "-f=" + chr(36) + "{Status}", package],
                              capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return False
@@ -141,14 +148,15 @@ def epic_installed():
 
 def installed_apps():
     found = installed_flatpaks()
-    if epic_installed():
-        found.add("epic")
+    for key, (package, _) in SPECIAL.items():
+        if package_installed(package):
+            found.add(key)
     return found
 
 
-def epic_desktop():
+def package_desktop(package):
     try:
-        out = subprocess.run(["dpkg", "-L", EPIC], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run(["dpkg", "-L", package], capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     for line in out.split(chr(10)):
@@ -510,8 +518,8 @@ class Store(QWidget):
 
     def open_app(self, app):
         key = app[0]
-        if key == "epic":
-            file = epic_desktop()
+        if key in SPECIAL:
+            file = package_desktop(SPECIAL[key][0])
         else:
             file = LAUNCH.get(key) or os.path.join(EXPORTS, key + ".desktop")
         if file and os.path.exists(file):
@@ -578,7 +586,7 @@ class Store(QWidget):
             self.message = "Wird abgebrochen…"
             process = self.process
             process.write(b"cancel\n")
-            if key != "epic":
+            if key not in SPECIAL:
                 QTimer.singleShot(15000, lambda: self.force_stop(process))
         self.refresh()
 
@@ -594,8 +602,8 @@ class Store(QWidget):
         self.current, self.action, self.percent, self.log, self.rest = key, action, 0, "", ""
         self.cancelable, self.cancelling = action == "install", False
         self.message = "Wird vorbereitet…" if action == "install" else "Wird entfernt…"
-        if key == "epic":
-            program, args = as_root(["/usr/local/sbin/syz-epic", action])
+        if key in SPECIAL:
+            program, args = as_root([SPECIAL[key][1], action])
         elif action == "install":
             program, args = FLATPAK_HELPER, [key]
         else:
@@ -656,7 +664,7 @@ class Store(QWidget):
 
     def shortcut(self, key, add):
         target = os.path.join(desktop_dir(), key + ".desktop")
-        source = epic_desktop() if key == "epic" and add else os.path.join(EXPORTS, key + ".desktop")
+        source = package_desktop(SPECIAL[key][0]) if key in SPECIAL and add else os.path.join(EXPORTS, key + ".desktop")
         try:
             if add and os.path.exists(source):
                 os.makedirs(desktop_dir(), exist_ok=True)
