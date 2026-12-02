@@ -21,6 +21,11 @@ Section "ServerFlags"
 EndSection
 EOF
 # Festplatten laufen weiter
+# Tastatur-Zusatzanschluesse (Multimedia-Tasten) nicht als Maus melden, damit in den Einstellungen die echte Maus vorausgewaehlt ist
+cat > $INC/etc/udev/rules.d/91-syz-eingabegeraete.rules <<'EOF'
+SUBSYSTEM=="input", ATTRS{name}=="*Consumer Control*", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_POINTINGSTICK}="", ENV{ID_INPUT_TOUCHPAD}=""
+SUBSYSTEM=="input", ATTRS{name}=="*System Control*", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_POINTINGSTICK}="", ENV{ID_INPUT_TOUCHPAD}=""
+EOF
 cat > $INC/etc/udev/rules.d/90-syz-festplatten.rules <<'EOF'
 ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ENV{DEVTYPE}=="disk", ATTR{queue/rotational}=="1", RUN+="/usr/sbin/hdparm -q -B 254 -S 0 /dev/%k"
 EOF
