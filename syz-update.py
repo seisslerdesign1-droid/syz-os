@@ -23,6 +23,14 @@ BUILD_FILE = "/etc/syz-build"
 ALLOWED = ("/usr/local/bin/", "/usr/local/sbin/", "/usr/share/syz/")
 
 
+def vlabel(n):
+    """Versionen ab 1 Milliarde sind Zeitstempel: als Datum zeigen."""
+    if n > 10**9:
+        import time
+        return time.strftime("%d.%m.%Y %H:%M", time.localtime(n))
+    return "Build %d" % n
+
+
 def my_build():
     try:
         return int(open(BUILD_FILE).read().strip())
@@ -36,7 +44,16 @@ def latest():
         req = urllib.request.Request(API, headers={"User-Agent": "syz-update"})
         with urllib.request.urlopen(req, timeout=20) as r:
             data = json.load(r)
-        number = int(str(data["tag_name"]).split("-")[-1])
+        body = data.get("body") or ""
+        number = None
+        for line in body.splitlines():
+            if line.startswith("Version:"):
+                try:
+                    number = int(line.split(":", 1)[1].strip())
+                except ValueError:
+                    pass
+        if number is None:
+            number = int(str(data["tag_name"]).split("-")[-1])
         assets = {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}
         if "syz-update.tar.gz" not in assets or "syz-update.sha256" not in assets:
             return None
@@ -127,7 +144,7 @@ def window(info, mine):
     title.setStyleSheet("font-size:20px;font-weight:bold;")
     box.addWidget(title)
     if info is None:
-        box.addWidget(QLabel("Deine Version: Build %d\nDu hast bereits alles Neue." % mine if mine else
+        box.addWidget(QLabel("Deine Version: %s\nDu hast bereits alles Neue." % vlabel(mine) if mine else
                              "Gerade kann nicht nach Neuem gesucht werden.\nBitte die Internetverbindung prüfen."))
         ok = QPushButton("Schließen")
         ok.clicked.connect(d.accept)
@@ -135,7 +152,7 @@ def window(info, mine):
         d.exec()
         return
     number, _, _, notes = info
-    text = "Deine Version: Build %d\nNeu verfügbar: Build %d" % (mine, number)
+    text = "Deine Version: %s\nNeu verfügbar: %s" % (vlabel(mine), vlabel(number))
     notes = "\n".join(l for l in notes.splitlines() if l.strip().startswith(("•", "-", "*")))[:600]
     if notes:
         text += "\n\n" + notes
