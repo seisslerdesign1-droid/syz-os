@@ -93,6 +93,12 @@ mkdir -p $INC/etc/xdg/autostart $INC/etc/apt/apt.conf.d $INC/etc/flatpak/remotes
 
 # Logo und Hintergrundbild
 cp "$SRC/logo.svg" $INC/usr/share/icons/hicolor/scalable/apps/syz-logo.svg
+# Startknopf: Logo auf abgerundetem Viereck, damit man ihn als Knopf erkennt
+{ echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">'
+  echo '<rect x="20" y="20" width="472" height="472" rx="110" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.9" stroke-width="16"/>'
+  echo '<g transform="translate(70,88) scale(0.725)">'
+  sed '1d;$d' "$SRC/logo.svg"
+  echo '</g></svg>'; } > $INC/usr/share/icons/hicolor/scalable/apps/syz-start.svg
 cat > $INC/usr/share/icons/hicolor/scalable/apps/syz-zahnrad.svg <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#dfe3e8" fill-rule="evenodd" d="M53.56 27.63 L59.76 28.37 L59.76 35.63 L53.56 36.37 L50.34 44.16 L54.20 49.07 L49.07 54.20 L44.16 50.34 L36.37 53.56 L35.63 59.76 L28.37 59.76 L27.63 53.56 L19.84 50.34 L14.93 54.20 L9.80 49.07 L13.66 44.16 L10.44 36.37 L4.24 35.63 L4.24 28.37 L10.44 27.63 L13.66 19.84 L9.80 14.93 L14.93 9.80 L19.84 13.66 L27.63 10.44 L28.37 4.24 L35.63 4.24 L36.37 10.44 L44.16 13.66 L49.07 9.80 L54.20 14.93 L50.34 19.84 Z M23.00 32.00 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0 Z"/></svg>
 EOF
@@ -172,6 +178,8 @@ install -m 755 "$SRC/syz-flatpak.py" $INC/usr/local/bin/syz-flatpak
 mkdir -p $INC/usr/local/sbin
 install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
 install -m 755 "$SRC/syz-windows.py" $INC/usr/local/bin/syz-windows
+install -m 755 "$SRC/syz-deinstall.py" $INC/usr/local/bin/syz-deinstall
+printf '[Desktop Entry]\nType=Application\nName=SyZ Deinstallieren\nExec=sh -c "sleep 20; /usr/local/bin/syz-deinstall --scan"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-deinstall.desktop
 install -m 755 "$SRC/syz-claude.py" $INC/usr/local/sbin/syz-claude
 # Claude: Symbol fuer den Store aus dem offiziellen Paket (klappt das nicht, zeigt der Store einen Buchstaben)
 (
@@ -201,6 +209,51 @@ install -m 755 "$SRC/syz-chatgpt.py" $INC/usr/local/sbin/syz-chatgpt
   [ -n "$GI" ] && cp "$GI" $ICONDIR/chatgpt.png
 ) || true
 sed -i "s/CHATGPTPAKET/chatgpt/" $INC/usr/local/sbin/syz-chatgpt $INC/usr/local/bin/syz-store
+# Fehlende Store-Symbole: erst Herstellerquellen, bei Misserfolg bleibt der Buchstabe (Ergebnis steht im Protokoll)
+(
+  set +e
+  for pair in "chatgpt|https://chatgpt.com/apple-touch-icon.png" "web:mega|https://mega.nz/apple-touch-icon.png"; do
+    K=$(echo "$pair" | cut -d'|' -f1); U=$(echo "$pair" | cut -d'|' -f2)
+    if [ ! -s "$ICONDIR/$K.png" ]; then
+      wget -q -O "/tmp/ico.png" "$U" && [ -s /tmp/ico.png ] && cp /tmp/ico.png "$ICONDIR/$K.png"
+    fi
+    if [ -s "$ICONDIR/$K.png" ]; then echo "SYMBOL-OK: $K"; else echo "SYMBOL-FEHLT: $K"; fi
+  done
+) || true
+# PDF-Viewer: eigenes Symbol (Blatt mit roter Ecke und PDF-Schriftzug), im Store und im Menue
+QT_QPA_PLATFORM=offscreen python3 - "$ICONDIR/syz-pdf.png" <<'PYEOF' || true
+import sys
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPolygonF
+app = QGuiApplication(sys.argv)
+img = QImage(256, 256, QImage.Format.Format_ARGB32)
+img.fill(0)
+p = QPainter(img)
+p.setRenderHint(QPainter.RenderHint.Antialiasing)
+p.setPen(Qt.PenStyle.NoPen)
+p.setBrush(QColor("#f5f7fb"))
+p.drawPolygon(QPolygonF([QPointF(52, 20), QPointF(160, 20), QPointF(204, 64), QPointF(204, 236), QPointF(52, 236)]))
+p.setBrush(QColor("#c9d2e3"))
+p.drawPolygon(QPolygonF([QPointF(160, 20), QPointF(160, 64), QPointF(204, 64)]))
+p.setBrush(QColor("#e11d2e"))
+p.drawRoundedRect(QRectF(30, 120, 148, 70), 10, 10)
+p.setPen(QColor("white"))
+f = QFont("DejaVu Sans")
+f.setBold(True)
+f.setPixelSize(52)
+p.setFont(f)
+p.drawText(QRectF(30, 120, 148, 70), Qt.AlignmentFlag.AlignCenter, "PDF")
+p.end()
+img.save(sys.argv[1])
+PYEOF
+if [ -s "$ICONDIR/syz-pdf.png" ]; then
+  echo "SYMBOL-OK: syz-pdf"
+  mkdir -p $INC/usr/share/icons/hicolor/256x256/apps
+  cp "$ICONDIR/syz-pdf.png" $INC/usr/share/icons/hicolor/256x256/apps/syz-pdf.png
+  sed -i 's/^Icon=application-pdf/Icon=syz-pdf/' $INC/usr/share/applications/syz-pdf.desktop
+else
+  echo "SYMBOL-FEHLT: syz-pdf"
+fi
 SYZ_CATALOG=/tmp/appstream.xml.gz SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
 cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
 [Desktop Entry]
@@ -634,7 +687,7 @@ fi
 JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
 var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2); p.floating = false;
 p.addWidget("org.kde.plasma.panelspacer");
-var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-logo"); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
+var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-start"); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
 var tasks = p.addWidget("org.kde.plasma.icontasks"); tasks.currentConfigGroup = ["General"]; tasks.writeConfig("fill", false); tasks.writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]);
 var rest = ["panelspacer", "marginsseparator", "systemtray", "digitalclock", "showdesktop"]; for (var j = 0; j < rest.length; j++) { p.addWidget("org.kde.plasma." + rest[j]); }
 var d = desktops(); for (var k = 0; k < d.length; k++) { d[k].currentConfigGroup = ["General"]; d[k].writeConfig("iconSize", 2); d[k].reloadConfig(); }'
@@ -690,7 +743,7 @@ else
 fi
 
 # Stick-Betrieb und Updates
-chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows
+chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows /usr/local/bin/syz-deinstall
 chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic /usr/local/sbin/syz-claude /usr/local/sbin/syz-chatgpt
 systemctl enable syz-stick.service syz-flatpak-update.timer
 
