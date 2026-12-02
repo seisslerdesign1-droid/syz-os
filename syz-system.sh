@@ -806,6 +806,11 @@ face=Face-7000000000001
 isSeparator=false
 name=section-0
 
+[page][row-0][column-0][section-1]
+face=Face-7000000000004
+isSeparator=false
+name=section-1
+
 [page][row-0][column-1]
 name=column-1
 noMargins=
@@ -815,6 +820,11 @@ showBackground=true
 face=Face-7000000000002
 isSeparator=false
 name=section-0
+
+[page][row-0][column-1][section-1]
+face=Face-7000000000005
+isSeparator=false
+name=section-1
 
 [page][row-0][column-2]
 name=column-2
@@ -826,38 +836,230 @@ face=Face-7000000000003
 isSeparator=false
 name=section-0
 
+[page][row-0][column-2][section-1]
+face=Face-7000000000006
+isSeparator=false
+name=section-1
+
 [Face-7000000000001][Appearance]
-chartFace=org.kde.ksysguard.textonly
+chartFace=org.kde.ksysguard.linechart
 Title=Prozessor
 
 [Face-7000000000001][Sensors]
-highPrioritySensorIds=["cpu/all/name","cpu/all/coreCount","cpu/all/usage","cpu/all/averageFrequency","cpu/all/maximumFrequency","cpu/all/averageTemperature","cpu/all/maximumTemperature"]
+highPrioritySensorIds=["cpu/all/usage"]
+totalSensors=["cpu/all/usage"]
+
+[Face-7000000000004][Appearance]
+chartFace=org.kde.ksysguard.textonly
+Title=
+
+[Face-7000000000004][Sensors]
+highPrioritySensorIds=["cpu/all/usage","cpu/all/averageFrequency","cpu/all/maximumFrequency","cpu/all/coreCount","cpu/all/averageTemperature"]
 totalSensors=["cpu/all/usage"]
 
 [Face-7000000000002][Appearance]
-chartFace=org.kde.ksysguard.textonly
+chartFace=org.kde.ksysguard.linechart
 Title=Arbeitsspeicher
 
 [Face-7000000000002][Sensors]
+highPrioritySensorIds=["memory/physical/used"]
+totalSensors=["memory/physical/total"]
+
+[Face-7000000000005][Appearance]
+chartFace=org.kde.ksysguard.textonly
+Title=
+
+[Face-7000000000005][Sensors]
 highPrioritySensorIds=["memory/physical/used","memory/physical/total","memory/physical/free"]
 totalSensors=["memory/physical/used","memory/physical/total"]
 
 [Face-7000000000003][Appearance]
-chartFace=org.kde.ksysguard.textonly
+chartFace=org.kde.ksysguard.linechart
 Title=Grafikkarte
 
 [Face-7000000000003][Sensors]
-highPrioritySensorIds=["gpu/(?!all).*/name","gpu/(?!all).*/usage","gpu/(?!all).*/coreFrequency","gpu/(?!all).*/memoryFrequency","gpu/(?!all).*/temperature","gpu/(?!all).*/usedVram","gpu/(?!all).*/totalVram","gpu/all/usage"]
+highPrioritySensorIds=["gpu/(?!all).*/usage"]
+totalSensors=["gpu/all/usage"]
+
+[Face-7000000000006][Appearance]
+chartFace=org.kde.ksysguard.textonly
+Title=
+
+[Face-7000000000006][Sensors]
+highPrioritySensorIds=["gpu/(?!all).*/usage","gpu/(?!all).*/usedVram","gpu/(?!all).*/totalVram","gpu/(?!all).*/coreFrequency","gpu/(?!all).*/memoryFrequency","gpu/(?!all).*/temperature"]
+totalSensors=["gpu/all/usage"]
 HWPAGE
 echo "HARDWARE-SEITE: $SMDIR/hardware.page"
+# Modellnamen von Prozessor und Grafikkarte beim Start in die Ueberschriften der Hardware-Seite schreiben
+echo "$SMDIR/hardware.page" > /usr/share/syz-hardware-page
+cat > /usr/local/sbin/syz-hardware <<'HWSET'
+#!/usr/bin/python3 -I
+import re
+import subprocess
+
+try:
+    page = open("/usr/share/syz-hardware-page").read().strip()
+    text = open(page, encoding="utf-8").read()
+except OSError:
+    raise SystemExit(0)
+
+
+def clean_cpu(name):
+    name = re.sub(r"\(R\)|\(TM\)|\(tm\)|\bCPU\b|\bProcessor\b|\b\d+-Core\b|@.*", "", name)
+    return re.sub(r"\s+", " ", name).strip()
+
+
+cpu = ""
+try:
+    for line in open("/proc/cpuinfo"):
+        if line.startswith("model name"):
+            cpu = clean_cpu(line.split(":", 1)[1])
+            break
+except OSError:
+    pass
+
+gpu = ""
+# AMD: der genaue Verkaufsname steht in der Liste des Grafiktreibers (Chip-Nummer + Revision)
+try:
+    import glob
+    ids = {}
+    for entry in open("/usr/share/libdrm/amdgpu.ids", encoding="utf-8", errors="replace"):
+        parts = [x.strip() for x in entry.split(",", 2)]
+        if len(parts) == 3 and not entry.startswith("#"):
+            ids[(parts[0].lower(), parts[1].lower())] = parts[2]
+    for card in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
+        vendor = open(card + "/vendor").read().strip().lower()
+        if vendor != "0x1002":
+            continue
+        dev = open(card + "/device").read().strip().lower()[2:]
+        rev = open(card + "/revision").read().strip().lower()[2:]
+        name = ids.get((dev, rev), "")
+        if name:
+            gpu = re.sub(r"^AMD ", "", name)
+            break
+except OSError:
+    pass
+
+try:
+    out = "" if gpu else subprocess.run(["lspci"], capture_output=True, text=True, timeout=20).stdout
+    for line in out.splitlines():
+        if re.search(r"VGA compatible|3D controller|Display controller", line):
+            desc = re.sub(r"\s*\(rev [^)]*\)", "", line.split(": ", 1)[-1])
+            groups = re.findall(r"\[([^\]]+)\]", desc)
+            name = groups[-1] if groups else desc
+            if name.upper().startswith(("AMD/ATI", "NVIDIA", "INTEL")) and len(groups) > 1:
+                name = groups[-2]
+            gpu = re.sub(r"\s+", " ", name.split(" / ")[0].split("/")[0]).strip()
+            break
+except (OSError, subprocess.SubprocessError):
+    pass
+
+if cpu:
+    text = re.sub(r"(?m)^Title=Prozessor.*$", "Title=Prozessor: " + cpu, text)
+if gpu:
+    text = re.sub(r"(?m)^Title=Grafikkarte.*$", "Title=Grafikkarte: " + gpu, text)
+open(page, "w", encoding="utf-8").write(text)
+print("HARDWARE-NAMEN:", cpu, "|", gpu)
+HWSET
+chmod 755 /usr/local/sbin/syz-hardware
+cat > /etc/systemd/system/syz-hardware.service <<'HWSVC'
+[Unit]
+Description=Namen der Hardware in der Systemueberwachung
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-hardware
+
+[Install]
+WantedBy=multi-user.target
+HWSVC
+systemctl enable syz-hardware.service
+# Sprache: Programme starten in der Sprache, in der das System installiert wurde (Systemsprache aus /etc/default/locale)
+cat > /usr/local/sbin/syz-sprache <<'SPRACHE'
+#!/bin/sh
+# Flatpak-Programme (Store) bekommen die Systemsprache plus Englisch
+L=$(sed -n 's/^LANG=\([a-z][a-z]\).*/\1/p' /etc/default/locale 2>/dev/null | head -n 1)
+[ -n "$L" ] || L=de
+flatpak config --system --set languages "$L;en" > /dev/null 2>&1
+exit 0
+SPRACHE
+chmod 755 /usr/local/sbin/syz-sprache
+cat > /etc/systemd/system/syz-sprache.service <<'SPRSVC'
+[Unit]
+Description=Systemsprache fuer Programme setzen
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-sprache
+
+[Install]
+WantedBy=multi-user.target
+SPRSVC
+systemctl enable syz-sprache.service
+# Steam fragt die Sprache nicht aus dem System ab: beim Anmelden einmal passend zur Systemsprache voreinstellen
+cat > /usr/local/bin/syz-sprache-steam <<'SPRSTEAM'
+#!/bin/sh
+[ -e "$HOME/.steam/registry.vdf" ] && exit 0
+case "$(echo "$LANG" | cut -c1-2)" in
+  de) S=german ;; fr) S=french ;; es) S=spanish ;; it) S=italian ;; pt) S=brazilian ;;
+  nl) S=dutch ;; pl) S=polish ;; ru) S=russian ;; tr) S=turkish ;; *) exit 0 ;;
+esac
+mkdir -p "$HOME/.steam"
+printf '"Registry"\n{\n\t"HKCU"\n\t{\n\t\t"Software"\n\t\t{\n\t\t\t"Valve"\n\t\t\t{\n\t\t\t\t"Steam"\n\t\t\t\t{\n\t\t\t\t\t"language"\t\t"%s"\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n' "$S" > "$HOME/.steam/registry.vdf"
+exit 0
+SPRSTEAM
+chmod 755 /usr/local/bin/syz-sprache-steam
+cat > /etc/xdg/autostart/syz-sprache-steam.desktop <<'SPRD'
+[Desktop Entry]
+Type=Application
+Name=Steam-Sprache
+Exec=/usr/local/bin/syz-sprache-steam
+NoDisplay=true
+SPRD
+# Schriften: Programme mit eigener, alter Oberflaeche (z.B. Steam-Startfenster) bekommen eine moderne Schrift statt der Standard-Serifenschrift
+cat > /etc/fonts/conf.d/60-syz-schrift.conf <<'FONTCONF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <alias binding="same"><family>Tahoma</family><prefer><family>Noto Sans</family></prefer></alias>
+  <alias binding="same"><family>Verdana</family><prefer><family>Noto Sans</family></prefer></alias>
+  <alias binding="same"><family>MS Sans Serif</family><prefer><family>Noto Sans</family></prefer></alias>
+  <alias binding="same"><family>Helvetica</family><prefer><family>Noto Sans</family></prefer></alias>
+  <alias binding="same"><family>Sans</family><prefer><family>Noto Sans</family></prefer></alias>
+  <alias binding="same"><family>Segoe UI</family><prefer><family>Noto Sans</family></prefer></alias>
+</fontconfig>
+FONTCONF
 # Grosse Programme nach der Anmeldung im Hintergrund vorladen (erstes Oeffnen geht dann schneller)
 cat > /usr/local/bin/syz-warm <<'WARM'
 #!/bin/sh
-sleep 20
+sleep 2
 find /opt/google/chrome /usr/local/bin/syz-store /usr/bin/systemsettings /usr/bin/dolphin /usr/bin/plasma-systemmonitor /usr/lib/x86_64-linux-gnu/qt6/qml -type f -size +0 -print0 2>/dev/null | head -z -n 6000 | ionice -c3 nice -n 19 xargs -0 -r cat > /dev/null 2>&1
+# Per Store installierte Programme (Flatpak, z.B. Opera) samt Laufzeitpaketen ebenfalls vorladen, aber nur bei genug freiem Arbeitsspeicher
+FREI=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+if [ -n "$FREI" ] && [ "$FREI" -gt 6000 ]; then
+  find /var/lib/flatpak/app /var/lib/flatpak/runtime -type f -size +0 -print0 2>/dev/null | head -z -n 20000 | ionice -c3 nice -n 19 xargs -0 -r cat > /dev/null 2>&1
+fi
 exit 0
 WARM
 chmod 755 /usr/local/bin/syz-warm
+# Schon beim Hochfahren vorladen (waehrend der Anmeldebildschirm noch da ist), nicht erst nach der Anmeldung
+cat > /etc/systemd/system/syz-warm.service <<'WARMSVC'
+[Unit]
+Description=Grosse Programme vorladen
+After=local-fs.target
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/syz-warm
+
+[Install]
+WantedBy=multi-user.target
+WARMSVC
+systemctl enable syz-warm.service
 cat > /etc/xdg/autostart/syz-warm.desktop <<'WARMD'
 [Desktop Entry]
 Type=Application
