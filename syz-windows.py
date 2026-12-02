@@ -9,6 +9,7 @@ Danach gibt es einen Eintrag im Menue und auf dem Desktop mit dem echten Symbol.
 Aufrufe:
   syz-windows <datei>          Assistent
   syz-windows --scan           nur neue Eintraege aus Wine uebernehmen (Standardordner)
+  syz-windows --remove <name>  Programm deinstallieren (mit Rueckfrage)
   syz-windows --selftest       Pruefung ohne Fenster
 """
 import glob
@@ -37,6 +38,25 @@ ENV_QUIET = {"WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mscoree,mshtml="}
 
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "programm"
+
+
+REGISTRY = os.path.join(DATA, "installed.json")
+
+
+def registry():
+    try:
+        with open(REGISTRY, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def register(key, info):
+    data = registry()
+    data[key] = info
+    os.makedirs(DATA, exist_ok=True)
+    with open(REGISTRY, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
 
 
 def desktop_dir():
@@ -107,9 +127,11 @@ def resolve_icon(icon, exe=None, name=""):
 def write_entry(name, exec_line, icon, categories="Utility;", comment="Windows-Programm", wmclass=""):
     base = "syz-win-" + slug(name) + ".desktop"
     text = ("[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=%s\nCategories=%s\nTerminal=false\n"
-            % (name, comment, exec_line, icon or "wine", categories))
+            "Actions=Remove;\n" % (name, comment, exec_line, icon or "wine", categories))
     if wmclass:
         text += "StartupWMClass=%s\n" % wmclass
+    text += ('\n[Desktop Action Remove]\nName=Deinstallieren\nIcon=edit-delete\nExec=/usr/local/bin/syz-windows --remove "%s"\n'
+             % slug(name))
     os.makedirs(APPS, exist_ok=True)
     paths = [os.path.join(APPS, base)]
     try:
@@ -127,6 +149,11 @@ def write_entry(name, exec_line, icon, categories="Utility;", comment="Windows-P
             pass
     print("Eintrag:", name, flush=True)
     return paths[0]
+
+
+def entry_paths(name):
+    base = "syz-win-" + slug(name) + ".desktop"
+    return [os.path.join(APPS, base), os.path.join(desktop_dir(), base)]
 
 
 def parse_desktop(path):
@@ -228,6 +255,9 @@ def install_program(path, name):
     if not made and not path.lower().endswith(".msi"):
         # kein Installer, sondern ein Programm zum direkten Starten
         made.append(entry_for_exe(prefix, path, name))
+    if made:
+        names = [os.path.splitext(os.path.basename(m))[0][len("syz-win-"):] for m in made]
+        register(slug(name), {"name": name, "kind": "programm", "prefix": prefix, "entries": names})
     return made
 
 
@@ -277,6 +307,8 @@ def install_game(path, name):
         set_lutris_exe(configpath, exe)
     icon = extract_icon(exe, game_name) if exe else ""
     entry = write_entry(game_name, "lutris lutris:rungameid/%d" % game_id, icon, "Game;", "Windows-Spiel")
+    register(slug(name), {"name": game_name, "kind": "spiel", "prefix": directory or "", "game_id": game_id,
+                          "configpath": configpath, "entries": [slug(game_name)]})
     return [entry]
 
 
@@ -362,10 +394,85 @@ class Working:
             self.proc.terminate()
 
 
+def confirm_remove(name):
+    from PyQt6.QtWidgets import QMessageBox
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)
+    box = QMessageBox()
+    box.setWindowTitle("Deinstallieren")
+    box.setText("%s wirklich deinstallieren?" % name)
+    box.setInformativeText("Das Programm und seine Daten werden von diesem Computer gelöscht.")
+    yes = box.addButton("Deinstallieren", QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    return box.clickedButton() is yes
+
+
+def remove_program(key):
+    info = registry().get(key)
+    if not info:
+        # Eintrag ohne Aufzeichnung (aeltere Installation): nur Menue- und Desktop-Eintrag entfernen
+        info = {"name": key, "kind": "eintrag", "prefix": "", "entries": [key]}
+    if not confirm_remove(info.get("name", key)):
+        return 0
+    prefix = info.get("prefix", "")
+    for entry in info.get("entries", []):
+        for path in (os.path.join(APPS, "syz-win-" + entry + ".desktop"),
+                     os.path.join(desktop_dir(), "syz-win-" + entry + ".desktop")):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        icon = os.path.join(ICONS, entry + ".png")
+        if os.path.exists(icon):
+            try:
+                os.remove(icon)
+            except OSError:
+                pass
+    # eigene Wine-Ordner und von Wine selbst angelegte Menue-Eintraege dieses Ordners entfernen
+    if prefix and os.path.realpath(prefix).startswith(os.path.realpath(DATA) + os.sep) or \
+            (info.get("kind") == "spiel" and prefix and os.path.realpath(prefix).startswith(HOME + os.sep)):
+        for path in wine_menu_files():
+            if prefix in parse_desktop(path).get("Exec", ""):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        shutil.rmtree(prefix, ignore_errors=True)
+    if info.get("kind") == "spiel":
+        try:
+            con = sqlite3.connect(LUTRIS_DB)
+            con.execute("delete from games where id = ?", (info.get("game_id"),))
+            con.commit()
+            con.close()
+        except sqlite3.Error:
+            pass
+        cfg = os.path.join(HOME, ".config/lutris/games", info.get("configpath", "none") + ".yml")
+        if os.path.exists(cfg):
+            os.remove(cfg)
+    data = registry()
+    data.pop(key, None)
+    os.makedirs(DATA, exist_ok=True)
+    with open(REGISTRY, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    try:
+        subprocess.run(["kbuildsycoca6"], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        subprocess.run(["/usr/local/bin/syz-deinstall", "--scan"], capture_output=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    notify("%s wurde deinstalliert." % info.get("name", key))
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 1
+    if argv[1] == "--remove" and len(argv) > 2:
+        return remove_program(argv[2])
     if argv[1] == "--scan":
         adopt_wine_entries(set())
         return 0
