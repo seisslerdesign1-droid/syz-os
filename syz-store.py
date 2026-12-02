@@ -662,6 +662,22 @@ class Store(QWidget):
         self.next_job()
         self.refresh()
 
+    def fix_icon(self, path, key):
+        """Das Symbol der Desktop-Verknuepfung als feste Datei eintragen (der Desktop findet Flatpak-Symbole sonst nicht immer)."""
+        icon = os.path.join(ICONS, key + ".png")
+        if not os.path.exists(icon):
+            return
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().split("\n")
+        done, out = False, []
+        for line in lines:
+            if line.startswith("Icon=") and not done:
+                line, done = "Icon=" + icon, True
+            out.append(line)
+        if done:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(out))
+
     def shortcut(self, key, add):
         target = os.path.join(desktop_dir(), key + ".desktop")
         source = package_desktop(SPECIAL[key][0]) if key in SPECIAL and add else os.path.join(EXPORTS, key + ".desktop")
@@ -669,6 +685,7 @@ class Store(QWidget):
             if add and os.path.exists(source):
                 os.makedirs(desktop_dir(), exist_ok=True)
                 shutil.copyfile(source, target)
+                self.fix_icon(target, key)
                 os.chmod(target, 0o755)
             elif not add and os.path.exists(target):
                 os.remove(target)
