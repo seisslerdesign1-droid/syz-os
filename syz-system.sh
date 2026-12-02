@@ -374,6 +374,15 @@ def main():
         print(result.stdout[-1500:], result.stderr[-1500:])
         ask(shown + " konnte nicht entfernt werden.")
         return 1
+    # Verknuepfungen auf dem Schreibtisch und im Benutzerordner mit entfernen
+    for folder in (os.path.expanduser("~/Desktop"), os.path.expanduser("~/Schreibtisch"),
+                   os.path.expanduser("~/.local/share/applications")):
+        for link in (os.path.join(folder, ident + ".desktop"), os.path.join(folder, name + ".desktop")):
+            if os.path.lexists(link):
+                try:
+                    os.remove(link)
+                except OSError:
+                    pass
     subprocess.run(["kbuildsycoca6", "--noincremental"], capture_output=True)
     ask(shown + " wurde entfernt.")
     return 0
