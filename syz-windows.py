@@ -278,37 +278,65 @@ def lutris_game(slug_name):
         return None
 
 
+def lutris_add(name, key, directory, exe):
+    """Spiel selbst in Lutris eintragen (ohne dessen Installer, der Wine-Laeufer herunterlaedt). Rueckgabe (id, configpath) oder None."""
+    if not os.path.exists(LUTRIS_DB):
+        try:
+            subprocess.run([LUTRIS, "-l"], capture_output=True, timeout=90)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    configpath = "%s-%d" % (key, int(time.time()))
+    cfg_dir = os.path.join(HOME, ".config/lutris/games")
+    os.makedirs(cfg_dir, exist_ok=True)
+    text = ("game:\n  exe: %s\n  prefix: %s\n  arch: win64\nwine:\n  version: system\n  dxvk: false\n  vkd3d: false\n"
+            % (json.dumps(exe), json.dumps(directory)))
+    with open(os.path.join(cfg_dir, configpath + ".yml"), "w", encoding="utf-8") as f:
+        f.write(text)
+    try:
+        con = sqlite3.connect(LUTRIS_DB)
+        cur = con.execute("insert into games (name, slug, runner, platform, directory, installed, installed_at, "
+                          "configpath, installer_slug) values (?, ?, 'wine', 'Windows', ?, 1, ?, ?, ?)",
+                          (name, key, directory, int(time.time()), configpath, key))
+        con.commit()
+        game_id = cur.lastrowid
+        con.close()
+        return game_id, configpath
+    except sqlite3.Error:
+        return None
+
+
 def install_game(path, name):
     key = "syz-" + slug(name)
-    script = ("name: %s\ngame_slug: %s\nversion: SyZ\nslug: %s\nrunner: wine\n\nscript:\n  game:\n"
-              "    exe: $GAMEDIR/drive_c/setup.exe\n    prefix: $GAMEDIR\n  installer:\n  - task:\n      name: wineexec\n"
-              "      executable: \"%s\"\n      prefix: $GAMEDIR\n") % (name, key, key, path)
-    yml = os.path.join(tempfile.mkdtemp(prefix="syz-lutris-"), key + ".yml")
-    with open(yml, "w", encoding="utf-8") as f:
-        f.write(script)
-    started = time.time()
-    subprocess.run([LUTRIS, "-i", yml])
-    # laeuft Lutris schon, kehrt der Aufruf sofort zurueck: dann auf das Ende der Installation warten
-    if time.time() - started < 20:
-        for _ in range(720):
-            row = lutris_game(key)
-            if row and row[2] and os.path.isdir(row[2]) and program_exes(row[2]):
-                break
-            time.sleep(5)
-    row = lutris_game(key)
-    if not row:
+    directory = os.path.join(HOME, "Games", key)
+    os.makedirs(directory, exist_ok=True)
+    env = wine_env(directory)
+    if not os.path.isdir(os.path.join(directory, "drive_c")):
+        subprocess.run(["wineboot", "-u"], env=env, timeout=900)
+    before_exes = set(program_exes(directory).values())
+    if path.lower().endswith(".msi"):
+        cmd = ["wine", "msiexec", "/i", path]
+    else:
+        cmd = ["wine", "start", "/wait", "/unix", path]
+    subprocess.run(cmd, env=env)
+    time.sleep(3)
+    exes = [e for e in program_exes(directory).values() if e not in before_exes]
+    if not exes:
+        exes = list(program_exes(directory).values())
+    exe = max(exes, key=os.path.getsize) if exes else (path if not path.lower().endswith(".msi") else "")
+    if not exe:
         return []
-    game_id, game_name, directory, configpath = row
-    exes = list(program_exes(directory).values()) if directory else []
-    if not exes and directory:
-        exes = [p for p in glob.glob(directory + "/drive_c/**/*.exe", recursive=True)
-                if not SKIP.search(os.path.basename(p)) and "windows" not in p.lower().split("drive_c")[-1][:10]]
-    exe = max(exes, key=os.path.getsize) if exes else ""
-    if exe:
-        set_lutris_exe(configpath, exe)
-    icon = extract_icon(exe, game_name) if exe else ""
+    game_name = name
+    added = lutris_add(game_name, key, directory, exe)
+    icon = extract_icon(exe, game_name)
+    if not added:
+        # Lutris nicht nutzbar: das Spiel startet dann direkt ueber Wine
+        entry = entry_for_exe(directory, exe, game_name)
+        register(slug(name), {"name": game_name, "kind": "programm", "prefix": directory,
+                              "entries": [slug(game_name)]})
+        return [entry]
+    game_id, configpath = added
     entry = write_entry(game_name, "%s lutris:rungameid/%d" % (LUTRIS, game_id), icon, "Game;", "Windows-Spiel")
-    register(slug(name), {"name": game_name, "kind": "spiel", "prefix": directory or "", "game_id": game_id,
+    register(slug(name), {"name": game_name, "kind": "spiel", "prefix": directory, "game_id": game_id,
                           "configpath": configpath, "entries": [slug(game_name)]})
     return [entry]
 
