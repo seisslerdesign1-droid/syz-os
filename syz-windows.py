@@ -21,7 +21,9 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import ctypes
 import tarfile
+import threading
 import tempfile
 import time
 import urllib.request
@@ -331,6 +333,33 @@ def use_ge(game_id, wine64, prefix):
         pass
 
 
+def nudge_start():
+    """Magic (Unity-Update 2026.62.30) reagiert unter Wine nicht auf die Maus, solange keine relative Mausbewegung ankommt.
+    Waehrend das Spiel laeuft, schicken wir deshalb im Hintergrund winzige Bewegungen (1 Pixel hin und gleich zurueck)."""
+    stop = threading.Event()
+
+    def loop():
+        try:
+            x11 = ctypes.CDLL("libX11.so.6")
+            xt = ctypes.CDLL("libXtst.so.6")
+            x11.XOpenDisplay.restype = ctypes.c_void_p
+            x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            x11.XFlush.argtypes = [ctypes.c_void_p]
+            xt.XTestFakeRelativeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+            disp = x11.XOpenDisplay(None)
+            if not disp:
+                return
+            while not stop.wait(0.2):
+                xt.XTestFakeRelativeMotionEvent(disp, 1, 0, 0)
+                xt.XTestFakeRelativeMotionEvent(disp, -1, 0, 0)
+                x11.XFlush(disp)
+        except Exception:
+            return
+
+    threading.Thread(target=loop, daemon=True).start()
+    return stop
+
+
 def run_game(game_id):
     """Startet ein Spiel ueber Lutris. Bricht es sofort ab, kommt eine verstaendliche Meldung mit Protokoll."""
     os.makedirs(LOGDIR, exist_ok=True)
@@ -343,14 +372,12 @@ def run_game(game_id):
         con.close()
         if row and row[0]:
             subprocess.run(["wineserver", "-k"], env=dict(os.environ, WINEPREFIX=row[0]), capture_output=True, timeout=20)
-        if row and row[0]:
-            wine64 = ensure_ge()
-            if wine64:
-                use_ge(game_id, wine64, row[0])
     except (OSError, subprocess.SubprocessError, sqlite3.Error, ValueError):
         pass
+    stop = nudge_start()
     with open(log, "w", encoding="utf-8") as f:
         code = subprocess.run([LUTRIS, "lutris:rungameid/%s" % game_id], stdout=f, stderr=subprocess.STDOUT).returncode
+    stop.set()
     if code != 0 and time.time() - start < 20:
         notify("Das Spiel hat sich sofort beendet. Das Protokoll liegt unter %s" % log)
     return 0
