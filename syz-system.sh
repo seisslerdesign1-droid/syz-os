@@ -255,8 +255,8 @@ ren org.kde.gwenview.desktop "Bilderanzeige" "Bilder ansehen" "bilder;fotos;bild
 ren org.kde.spectacle.desktop "Screenshot" "Bildschirmfoto" "screenshot;bildschirmfoto;ausschneiden;"
 ren org.kde.kcalc.desktop "Rechner" "Taschenrechner" "rechner;taschenrechner;"
 ren org.kde.ark.desktop "ZIP-Dateien entpacken" "Archive" "zip;entpacken;rar;archiv;"
-ren thunderbird.desktop "E-Mail (Thunderbird)" "E-Mail" "mail;email;e-mail;post;outlook;"
-ren org.mozilla.thunderbird.desktop "E-Mail (Thunderbird)" "E-Mail" "mail;email;e-mail;post;outlook;"
+ren thunderbird.desktop "Email" "Email" "mail;email;e-mail;post;outlook;"
+ren org.mozilla.thunderbird.desktop "Email" "Email" "mail;email;e-mail;post;outlook;"
 ren vlc.desktop "Videos (VLC)" "Videos und Musik" "video;film;musik;player;"
 ren timeshift-gtk.desktop "Sicherung" "Sicherung und Wiederherstellung" "sicherung;backup;wiederherstellen;"
 ren org.kde.plasma-systemmonitor.desktop "Task-Manager" "Programme beenden, Leistung" "task;manager;taskmanager;prozesse;"
@@ -284,6 +284,36 @@ for f in /usr/share/desktop-directories/*utilities*.directory /usr/share/desktop
   sed -i -E '/^Name(\[[^]]*\])?=/d' "$f"
   sed -i '/^\[Desktop Entry\]/a Name=Zubehör' "$f"
 done
+# Thunderbird heisst auch im Programm selbst (Fenstertitel, Ueber-Dialog) "Email": Markentexte in omni.ja und Sprachpaket aendern
+python3 - <<'PYMAIL' || echo "EMAIL-NAME-FEHLER"
+import glob, os, re, shutil, zipfile
+ziele = glob.glob("/usr/lib/thunderbird/omni.ja") + glob.glob("/usr/lib/thunderbird/distribution/extensions/*.xpi") + glob.glob("/usr/lib/thunderbird/browser/omni.ja")
+muster = re.compile(r"(^|/)(brand\.(properties|dtd|ftl)|brand-[a-z]+\.ftl)$")
+for z in ziele:
+    try:
+        with zipfile.ZipFile(z) as zf:
+            namen = [n for n in zf.namelist() if muster.search(n)]
+            if not namen:
+                continue
+            daten = {n: zf.read(n) for n in namen}
+        neu = {}
+        for n, d in daten.items():
+            t = d.decode("utf-8", "replace")
+            t2 = re.sub(r"(?i)(?<![A-Za-z/.])(Mozilla )?Thunderbird(?![A-Za-z./-])", lambda m: "Email", t) if ("Thunderbird" in t) else t
+            if t2 != t:
+                neu[n] = t2.encode("utf-8")
+        if not neu:
+            print("EMAIL-NAME: schon angepasst", z); continue
+        tmp = z + ".neu"
+        with zipfile.ZipFile(z) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+            for i in src.infolist():
+                dst.writestr(i, neu.get(i.filename, src.read(i.filename)))
+        shutil.move(tmp, z)
+        print("EMAIL-NAME: angepasst", z, list(neu))
+    except Exception as e:
+        print("EMAIL-NAME-FEHLER", z, e)
+PYMAIL
+rm -rf /root/.cache/thunderbird /home/*/.cache/thunderbird 2>/dev/null || true
 [ -x /usr/local/sbin/syz-mo ] && /usr/local/sbin/syz-mo > /dev/null 2>&1 || true
 exit 0
 EOF

@@ -528,6 +528,8 @@ def installed(disk, uefi, password):
         check("Namen: Wine- und Discover-Eintraege ausgeblendet, Spiele-Eintrag da", vm.sh("grep -L NoDisplay=true /usr/share/applications/org.kde.discover.desktop /usr/share/applications/wine*.desktop 2>/dev/null | wc -l; test -f /usr/share/applications/syz-spiele.desktop && echo da")[1].strip().endswith("da"))
         check("Geraete-Meldung, Willkommensfenster, Transfer-Programm vorhanden", vm.sh("python3 /usr/local/bin/syz-geraete --selftest; QT_QPA_PLATFORM=offscreen python3 /usr/local/bin/syz-willkommen --selftest; test -f /etc/xdg/autostart/syz-geraete.desktop && test -f /etc/xdg/autostart/syz-willkommen.desktop && echo da", 120)[1].strip().endswith("da"))
         check("Tastenkuerzel wie bei Windows (Win+E, Win+L, Win+D, Win+Umschalt+S)", all(x in vm.sh("cat /etc/skel/.config/kglobalshortcutsrc")[1] for x in ("Meta+E", "Meta+L", "Meta+D", "Meta+Shift+S")))
+        check("SyZ OS entfernen: Programm und Menueeintrag, Selbsttest", "ENTFERNEN-OK" in vm.sh("python3 /usr/local/bin/syz-remove-os --selftest; test -f /usr/share/applications/syz-remove-os.desktop && echo da")[1])
+        check("Email: Thunderbird heisst im Menue Email", "Name=Email" in vm.sh("grep -h '^Name=' /usr/share/applications/*thunderbird.desktop")[1])
         check("Startknopf hat Rahmen-Symbol", "syz-start" in vm.sh("ls /usr/share/icons/hicolor/scalable/apps/")[1])
         check("Eingabegeraete: Regel gegen Tastatur-Zusatzanschluss als Maus", "Consumer Control" in vm.sh("cat /etc/udev/rules.d/91-syz-eingabegeraete.rules")[1])
         check("Store: entfernte Programme sind weg", vm.sh("grep -c -E 'PrismLauncher|pupgui2|usebottles|onlyoffice|org.kde.krita' /usr/local/bin/syz-store; true")[1].strip().startswith("0"))

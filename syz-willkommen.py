@@ -2,7 +2,7 @@
 """Willkommensfenster von SyZ OS: laeuft einmal nach der Installation.
 
 Schritte (je nach Lage): Willkommen, Internet, Dateien von Windows, Programme von Windows,
-E-Mail, Gut zu wissen, Fertig.  Die Daten stammen vom Programm Windows-SyZOS-Transfer.exe,
+Email, Gut zu wissen, Fertig.  Die Daten stammen vom Programm Windows-SyZOS-Transfer.exe,
 das auf dem Stick liegt: Ordner "SyZ-Transfer" mit manifest.json und Unterordner "Dateien".
 """
 import json
@@ -47,7 +47,7 @@ PROGRAMS = [
      'Textverarbeitung ("Word"), Tabellen ("Excel") und Präsentationen ("PowerPoint")', "", "schon dabei"),
     (r"acrobat|adobe reader|foxit|pdf", "PDF-Viewer", "", "schon dabei"),
     (r"winrar|7-zip|winzip|peazip", "ZIP-Dateien entpacken", "", "schon dabei"),
-    (r"outlook|thunderbird|windows mail", "E-Mail (Thunderbird)", "", "schon dabei"),
+    (r"outlook|thunderbird|windows mail", "Email", "", "schon dabei"),
     (r"vlc|media player|potplayer|kmplayer", "Videos (VLC)", "", "schon dabei"),
 ]
 # Das sind keine Programme, die der Nutzer selbst installiert hat
@@ -318,10 +318,10 @@ def gui():
                 il.addStretch(1)
                 area.setWidget(inner)
                 lay.addWidget(area, 1)
-            lay = self.page("mail", "E-Mail mit einem Klick einrichten",
-                            "Geben Sie im nächsten Fenster Ihre E-Mail-Adresse und Ihr Passwort ein. "
+            lay = self.page("mail", "Email mit einem Klick einrichten",
+                            "Geben Sie im nächsten Fenster Ihre Email-Adresse und Ihr Passwort ein. "
                             "Der Rest geht von selbst. Bei Gmail oder Outlook meldet man sich im Fenster des Anbieters an.",
-                            skip=True, next_text="E-Mail einrichten")
+                            skip=True, next_text="Email einrichten")
             lay.addStretch(1)
             self.page("tipps", "Gut zu wissen",
                       "• Einen Virenschutz brauchen Sie nicht.\n"

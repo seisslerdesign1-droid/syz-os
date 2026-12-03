@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [build.sh, syz-system.sh, logo.svg, syz-transfer.py, syz-willkommen.py, syz-geraete.py, .github/workflows/build.yml]
+    paths: [build.sh, syz-system.sh, logo.svg, syz-transfer.py, syz-willkommen.py, syz-geraete.py, syz-remove-os.py, .github/workflows/build.yml]
 permissions:
   contents: write
 jobs:

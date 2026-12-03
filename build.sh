@@ -179,6 +179,9 @@ mkdir -p $INC/usr/local/sbin
 install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
 install -m 755 "$SRC/syz-windows.py" $INC/usr/local/bin/syz-windows
 install -m 755 "$SRC/syz-deinstall.py" $INC/usr/local/bin/syz-deinstall
+install -m 755 "$SRC/syz-remove-os.py" $INC/usr/local/bin/syz-remove-os
+python3 "$SRC/syz-remove-os.py" --selftest
+printf '[Desktop Entry]\nType=Application\nName=SyZ OS entfernen\nGenericName=SyZ OS von diesem PC löschen\nComment=Nur möglich, wenn SyZ OS neben Windows installiert ist\nKeywords=entfernen;löschen;deinstallieren;windows;\nIcon=edit-delete\nExec=/usr/local/bin/syz-remove-os\nCategories=System;Settings;\n' > $INC/usr/share/applications/syz-remove-os.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Deinstallieren\nExec=sh -c "sleep 20; /usr/local/bin/syz-deinstall --scan"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-deinstall.desktop
 # SyZ Update: Fenster, Menueeintrag, Symbol auf dem Desktop, im Hintergrund Pruefung auf Neues
 install -m 755 "$SRC/syz-update.py" $INC/usr/local/bin/syz-update
@@ -807,7 +810,7 @@ else
 fi
 
 # Stick-Betrieb und Updates
-chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows /usr/local/bin/syz-deinstall /usr/local/bin/syz-update
+chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows /usr/local/bin/syz-deinstall /usr/local/bin/syz-remove-os /usr/local/bin/syz-update
 chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic /usr/local/sbin/syz-claude /usr/local/sbin/syz-chatgpt
 chmod +x /usr/local/bin/syz-geraete /usr/local/bin/syz-willkommen
 systemctl enable syz-stick.service syz-flatpak-update.timer
