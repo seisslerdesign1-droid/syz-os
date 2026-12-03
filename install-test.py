@@ -441,6 +441,20 @@ def inspect_disk(disk, uefi):
             wanted = "grub-efi-amd64" if uefi else "grub-pc"
             check("Startlader %s installiert" % wanted,
                   re.search(r"Package: %s\nStatus: install ok installed" % wanted, status))
+            if uefi:
+                for sb in ("shim-signed", "grub-efi-amd64-signed"):
+                    check("Secure Boot: %s installiert" % sb,
+                          re.search(r"Package: %s\nStatus: install ok installed" % sb, status))
+                esp = [r for r in parts if len(r) == 3 and r[1] == "vfat"]
+                if esp:
+                    run("mkdir", "-p", mount + "/boot/efi")
+                    run("mount", "/dev/" + esp[0][0], mount + "/boot/efi")
+                    try:
+                        dateien = [f.lower() for d, _, fs in os.walk(mount + "/boot/efi/EFI") for f in fs]
+                        log("EFI-Dateien:", dateien)
+                        check("Secure Boot: shimx64.efi liegt auf der EFI-Partition", "shimx64.efi" in dateien, str(dateien))
+                    finally:
+                        run("umount", mount + "/boot/efi")
             with open(mount + "/etc/shadow") as f:
                 log("Passwortfeld nach Installation:", [l.split(":")[1][:4] for l in f if l.startswith("test:")])
             drop = mount + "/etc/systemd/system/debug-shell.service.d"
@@ -509,6 +523,11 @@ def installed(disk, uefi, password):
         check("Windows-Assistent: Mono wird nicht mehr abgeschaltet, Spiel-Start mit Meldung", "mscoree" not in vm.sh("grep -c mscoree /usr/local/bin/syz-windows; grep -n WINEDLLOVERRIDES /usr/local/bin/syz-windows")[1].split("\n",1)[-1] and "--run" in vm.sh("cat /usr/local/bin/syz-windows")[1] and vm.sh("python3 -m py_compile /usr/local/bin/syz-windows && echo ok")[1].strip().endswith("ok"))
         check("SyZ Update: Programm, Menueeintrag, Desktop-Symbol, Pruefung beim Start", vm.sh("python3 /usr/local/bin/syz-update --selftest && echo ok; test -f /usr/share/applications/syz-update.desktop && test -f /etc/xdg/autostart/syz-update-check.desktop && test -f /etc/skel/Desktop/syz-update.desktop && test -f /etc/syz-build && echo da")[1].strip().endswith("da"))
         check("Leerer Desktop nach Neustart, X11-Sitzung vorhanden", vm.sh("grep -q loginMode=emptySession /etc/xdg/ksmserverrc && echo da; ls /usr/share/xsessions/*.desktop 2>/dev/null | head -1")[1].strip().startswith("da"))
+        namen = vm.sh("grep -h '^Name=' /usr/share/applications/org.kde.gwenview.desktop /usr/share/applications/libreoffice-writer.desktop /usr/share/applications/org.kde.kcalc.desktop /usr/share/applications/org.kde.dolphin.desktop 2>&1")[1]
+        check("Namen: Bilderanzeige, Textverarbeitung, Rechner, Explorer", all(x in namen for x in ("Bilderanzeige", "Textverarbeitung", "Rechner", "Explorer")) and "Gwenview" not in namen and "Writer" not in namen, namen)
+        check("Namen: Wine- und Discover-Eintraege ausgeblendet, Spiele-Eintrag da", vm.sh("grep -L NoDisplay=true /usr/share/applications/org.kde.discover.desktop /usr/share/applications/wine*.desktop 2>/dev/null | wc -l; test -f /usr/share/applications/syz-spiele.desktop && echo da")[1].strip().endswith("da"))
+        check("Geraete-Meldung, Willkommensfenster, Transfer-Programm vorhanden", vm.sh("python3 /usr/local/bin/syz-geraete --selftest; QT_QPA_PLATFORM=offscreen python3 /usr/local/bin/syz-willkommen --selftest; test -f /etc/xdg/autostart/syz-geraete.desktop && test -f /etc/xdg/autostart/syz-willkommen.desktop && echo da", 120)[1].strip().endswith("da"))
+        check("Tastenkuerzel wie bei Windows (Win+E, Win+L, Win+D, Win+Umschalt+S)", all(x in vm.sh("cat /etc/skel/.config/kglobalshortcutsrc")[1] for x in ("Meta+E", "Meta+L", "Meta+D", "Meta+Shift+S")))
         check("Startknopf hat Rahmen-Symbol", "syz-start" in vm.sh("ls /usr/share/icons/hicolor/scalable/apps/")[1])
         check("Eingabegeraete: Regel gegen Tastatur-Zusatzanschluss als Maus", "Consumer Control" in vm.sh("cat /etc/udev/rules.d/91-syz-eingabegeraete.rules")[1])
         check("Store: entfernte Programme sind weg", vm.sh("grep -c -E 'PrismLauncher|pupgui2|usebottles|onlyoffice|org.kde.krita' /usr/local/bin/syz-store; true")[1].strip().startswith("0"))

@@ -186,6 +186,20 @@ echo "${BUILD_NUMBER:-0}" > $INC/etc/syz-build
 printf '[Desktop Entry]\nType=Application\nName=SyZ Update\nGenericName=Aktualisieren\nComment=SyZ OS auf den neuesten Stand bringen\nIcon=syz-start\nExec=/usr/local/bin/syz-update\nCategories=System;Settings;\nKeywords=update;aktualisieren;\n' > $INC/usr/share/applications/syz-update.desktop
 cp $INC/usr/share/applications/syz-update.desktop $INC/etc/skel/Desktop/syz-update.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Update Pruefung\nExec=sh -c "sleep 120; /usr/local/bin/syz-update --check"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-update-check.desktop
+install -m 755 "$SRC/syz-geraete.py" $INC/usr/local/bin/syz-geraete
+install -m 755 "$SRC/syz-willkommen.py" $INC/usr/local/bin/syz-willkommen
+printf '[Desktop Entry]\nType=Application\nName=SyZ Geraete\nExec=/usr/local/bin/syz-geraete\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-geraete.desktop
+printf '[Desktop Entry]\nType=Application\nName=SyZ Willkommen\nExec=sh -c "sleep 15; /usr/local/bin/syz-willkommen"\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-willkommen.desktop
+# Menuepunkt "Spiele" gibt es immer (leere Kategorien blendet das Startmenue aus)
+printf '[Desktop Entry]\nType=Application\nName=Spiele finden\nGenericName=Spiele\nComment=Neue Spiele im SyZ-Store suchen\nIcon=applications-games\nExec=/usr/local/bin/syz-store\nCategories=Game;\nKeywords=spiele;games;spielen;\n' > $INC/usr/share/applications/syz-spiele.desktop
+# Auf dem Stick: Programm zum Mitnehmen der Windows-Daten (Rufus legt es in den Hauptordner des Sticks)
+mkdir -p config/includes.binary
+if [ -f "$SRC/transfer/Windows-SyZOS-Transfer.exe" ]; then
+  cp "$SRC/transfer/Windows-SyZOS-Transfer.exe" config/includes.binary/
+  echo "TRANSFER-PROGRAMM: eingebaut"
+else
+  echo "TRANSFER-PROGRAMM: FEHLT"
+fi
 install -m 755 "$SRC/syz-claude.py" $INC/usr/local/sbin/syz-claude
 # Claude: Symbol fuer den Store aus dem offiziellen Paket (klappt das nicht, zeigt der Store einen Buchstaben)
 (
@@ -226,6 +240,28 @@ sed -i "s/CHATGPTPAKET/chatgpt/" $INC/usr/local/sbin/syz-chatgpt $INC/usr/local/
     if [ -s "$ICONDIR/$K.png" ]; then echo "SYMBOL-OK: $K"; else echo "SYMBOL-FEHLT: $K"; fi
   done
 ) || true
+# Gelang der Download nicht: eigenes Symbol zeichnen (farbige Kachel mit Anfangsbuchstabe), damit nie ein leeres Symbol bleibt
+QT_QPA_PLATFORM=offscreen python3 - "$ICONDIR" <<'KACHEL' || true
+import os, sys
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+from PyQt6.QtCore import Qt, QRectF
+app = QGuiApplication([])
+for name, letter, color in (("chatgpt", "C", "#10a37f"), ("web:mega", "M", "#d9272e")):
+    path = os.path.join(sys.argv[1], name + ".png")
+    if os.path.exists(path) and os.path.getsize(path) > 0:
+        continue
+    img = QImage(256, 256, QImage.Format.Format_ARGB32)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setBrush(QColor(color)); p.setPen(Qt.PenStyle.NoPen)
+    p.drawRoundedRect(QRectF(8, 8, 240, 240), 52, 52)
+    f = QFont(); f.setPixelSize(150); f.setBold(True); p.setFont(f); p.setPen(QColor("white"))
+    p.drawText(QRectF(0, 0, 256, 256), Qt.AlignmentFlag.AlignCenter, letter)
+    p.end()
+    img.save(path)
+    print("SYMBOL-SELBST GEZEICHNET:", name)
+KACHEL
 # PDF-Viewer: eigenes Symbol (Blatt mit roter Ecke und PDF-Schriftzug), im Store und im Menue
 QT_QPA_PLATFORM=offscreen python3 - "$ICONDIR/syz-pdf.png" <<'PYEOF' || true
 import sys
@@ -261,6 +297,9 @@ else
   echo "SYMBOL-FEHLT: syz-pdf"
 fi
 SYZ_CATALOG=/tmp/appstream.xml.gz SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
+QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-willkommen.py" --selftest
+python3 -B "$SRC/syz-geraete.py" --selftest
+python3 -B "$SRC/syz-transfer.py" --selftest
 cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -416,12 +455,20 @@ printf 'GRUB_TIMEOUT=0\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_CMDLINE_LINUX_DEFAULT="q
 cat > $INC/etc/skel/.config/kglobalshortcutsrc <<'EOF'
 [ksmserver]
 Log Out=none,Ctrl+Alt+Del,Show Logout Screen
+Lock Session=Meta+L\tCtrl+Alt+L,Meta+L\tCtrl+Alt+L,Lock Session
+
+[kwin]
+Show Desktop=Meta+D,Meta+D,Show Desktop
 
 [services][org.kde.plasma-systemmonitor.desktop]
 _launch=Ctrl+Shift+Esc\tCtrl+Alt+Del\tMeta+Esc
 
 [services][org.kde.spectacle.desktop]
 _launch=Print
+RectangularRegionScreenShot=Meta+Shift+S\tMeta+Shift+Print
+
+[services][org.kde.dolphin.desktop]
+_launch=Meta+E
 EOF
 
 # Ladebild nach der Anmeldung: wie der Startbildschirm, nur mit SyZ-Logo
@@ -762,6 +809,7 @@ fi
 # Stick-Betrieb und Updates
 chmod +x /usr/local/bin/syz-windows-menu /usr/local/bin/syz-windows-run /usr/local/bin/syz-windows /usr/local/bin/syz-deinstall /usr/local/bin/syz-update
 chmod +x /usr/local/sbin/syz-stick /usr/local/sbin/syz-epic /usr/local/sbin/syz-claude /usr/local/sbin/syz-chatgpt
+chmod +x /usr/local/bin/syz-geraete /usr/local/bin/syz-willkommen
 systemctl enable syz-stick.service syz-flatpak-update.timer
 
 # Pruefen, ob alle Programme da sind, die der Store startet

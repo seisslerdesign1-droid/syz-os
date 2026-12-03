@@ -3,15 +3,35 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [build.sh, syz-system.sh, logo.svg, .github/workflows/build.yml]
+    paths: [build.sh, syz-system.sh, logo.svg, syz-transfer.py, syz-willkommen.py, syz-geraete.py, .github/workflows/build.yml]
 permissions:
   contents: write
 jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Windows-Programm bauen
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller
+          python syz-transfer.py --selftest
+          pyinstaller --onefile --windowed --name Windows-SyZOS-Transfer syz-transfer.py
+          if (-not (Test-Path dist/Windows-SyZOS-Transfer.exe)) { throw "exe fehlt" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transfer-exe
+          path: dist/Windows-SyZOS-Transfer.exe
   iso:
+    needs: exe
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: transfer-exe
+          path: transfer
       - name: Versionsnummer
         run: echo "EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - name: Platz schaffen
@@ -32,9 +52,9 @@ jobs:
         run: |
           mkdir upd
           cp syz-store.py syz-pdf.py syz-flatpak.py syz-windows.py syz-deinstall.py syz-update.py upd/
-          cp syz-epic.py syz-claude.py syz-chatgpt.py upd/
+          cp syz-epic.py syz-claude.py syz-chatgpt.py syz-geraete.py syz-willkommen.py upd/
           printf '%s\n' "$EPOCH" > upd/build.txt
-          printf '%s\n' "syz-store.py /usr/local/bin/syz-store" "syz-pdf.py /usr/local/bin/syz-pdf" "syz-flatpak.py /usr/local/bin/syz-flatpak" "syz-windows.py /usr/local/bin/syz-windows" "syz-deinstall.py /usr/local/bin/syz-deinstall" "syz-update.py /usr/local/bin/syz-update" "syz-epic.py /usr/local/sbin/syz-epic" "syz-claude.py /usr/local/sbin/syz-claude" "syz-chatgpt.py /usr/local/sbin/syz-chatgpt" > upd/manifest.txt
+          printf '%s\n' "syz-store.py /usr/local/bin/syz-store" "syz-pdf.py /usr/local/bin/syz-pdf" "syz-flatpak.py /usr/local/bin/syz-flatpak" "syz-windows.py /usr/local/bin/syz-windows" "syz-deinstall.py /usr/local/bin/syz-deinstall" "syz-update.py /usr/local/bin/syz-update" "syz-epic.py /usr/local/sbin/syz-epic" "syz-claude.py /usr/local/sbin/syz-claude" "syz-chatgpt.py /usr/local/sbin/syz-chatgpt" "syz-geraete.py /usr/local/bin/syz-geraete" "syz-willkommen.py /usr/local/bin/syz-willkommen" > upd/manifest.txt
           tar -C upd -czf out/syz-update.tar.gz $(ls upd)
           sha256sum out/syz-update.tar.gz | cut -d' ' -f1 > out/syz-update.sha256
       - name: Download bereitstellen

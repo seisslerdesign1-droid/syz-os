@@ -241,6 +241,49 @@ if [ -f "$f" ]; then
   sed -i -E '/^\[Desktop Entry\]/,/^\[/{/^(Name|GenericName)(\[[^]]*\])?=/d}' "$f"
   sed -i '/^\[Desktop Entry\]/a Name=Explorer\nGenericName=Dateiverwaltung' "$f"
 fi
+# Programmnamen: erst die Aufgabe, dann (wo hilfreich) der Name des Programms. Alte Namen verschwinden auch aus der Suche.
+ren() {
+  # ren DATEI "Name" "Beschreibung" "Suchworte"
+  f="/usr/share/applications/$1"
+  [ -f "$f" ] || { echo "UMBENENNEN-FEHLT: $1"; return 0; }
+  sed -i -E '/^\[Desktop Entry\]/,/^\[/{/^(Name|GenericName|Keywords)(\[[^]]*\])?=/d}' "$f"
+  sed -i "/^\[Desktop Entry\]/a Name=$2\nGenericName=$3\nKeywords=$4" "$f"
+  echo "UMBENANNT: $1 -> $2"
+}
+ren org.kde.okular.desktop "PDF-Anzeige" "Dokumente ansehen" "pdf;dokument;lesen;"
+ren org.kde.gwenview.desktop "Bilderanzeige" "Bilder ansehen" "bilder;fotos;bild;foto;"
+ren org.kde.spectacle.desktop "Screenshot" "Bildschirmfoto" "screenshot;bildschirmfoto;ausschneiden;"
+ren org.kde.kcalc.desktop "Rechner" "Taschenrechner" "rechner;taschenrechner;"
+ren org.kde.ark.desktop "ZIP-Dateien entpacken" "Archive" "zip;entpacken;rar;archiv;"
+ren thunderbird.desktop "E-Mail (Thunderbird)" "E-Mail" "mail;email;e-mail;post;outlook;"
+ren org.mozilla.thunderbird.desktop "E-Mail (Thunderbird)" "E-Mail" "mail;email;e-mail;post;outlook;"
+ren vlc.desktop "Videos (VLC)" "Videos und Musik" "video;film;musik;player;"
+ren timeshift-gtk.desktop "Sicherung" "Sicherung und Wiederherstellung" "sicherung;backup;wiederherstellen;"
+ren org.kde.plasma-systemmonitor.desktop "Task-Manager" "Programme beenden, Leistung" "task;manager;taskmanager;prozesse;"
+ren simple-scan.desktop "Scanner" "Dokumente scannen" "scannen;scanner;"
+ren system-config-printer.desktop "Drucker" "Drucker einrichten" "drucker;drucken;"
+ren libreoffice-writer.desktop 'Textverarbeitung ("Word")' "Texte schreiben" "word;text;brief;dokument;docx;"
+ren libreoffice-calc.desktop 'Tabellen ("Excel")' "Tabellen berechnen" "excel;tabelle;xlsx;"
+ren libreoffice-impress.desktop 'Präsentationen ("PowerPoint")' "Folien erstellen" "powerpoint;praesentation;folien;pptx;"
+ren libreoffice-startcenter.desktop "Büro-Programme" "Texte, Tabellen, Folien" "office;buero;"
+ren net.lutris.Lutris.desktop "Windows-Spiele" "Windows-Spiele verwalten" "spiele;windows;"
+ren lutris.desktop "Windows-Spiele" "Windows-Spiele verwalten" "spiele;windows;"
+# Alles ausblenden, was man nicht von Hand aufrufen muss oder was von selbst laeuft
+for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetricks.desktop /usr/share/applications/org.kde.discover*.desktop \
+         /usr/share/applications/org.kde.plasma.emojier.desktop /usr/share/applications/org.kde.kdeconnect*.desktop \
+         /usr/share/applications/org.kde.kwalletmanager*.desktop /usr/share/applications/org.freedesktop.systemd1*.desktop \
+         /usr/share/applications/nm-connection-editor.desktop /usr/share/applications/org.kde.plasma.fallback-session*.desktop \
+         /usr/share/applications/cups.desktop /usr/share/applications/hplip*.desktop /usr/share/applications/org.kde.print-queue.desktop \
+         /usr/share/applications/org.kde.kfind.desktop /usr/share/applications/org.kde.drkonqi*.desktop /usr/share/applications/org.kde.keditfiletype.desktop; do
+  [ -f "$f" ] || continue
+  grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
+done
+# Menuekategorie "Dienstprogramme" heisst bei Windows "Zubehoer"
+for f in /usr/share/desktop-directories/*utilities*.directory /usr/share/desktop-directories/*Utility*.directory; do
+  [ -f "$f" ] || continue
+  sed -i -E '/^Name(\[[^]]*\])?=/d' "$f"
+  sed -i '/^\[Desktop Entry\]/a Name=Zubehör' "$f"
+done
 [ -x /usr/local/sbin/syz-mo ] && /usr/local/sbin/syz-mo > /dev/null 2>&1 || true
 exit 0
 EOF
@@ -575,7 +618,8 @@ if [ "$(mount | grep "$CHROOT " | cut -c -16)" = "/dev/mapper/luks" ]; then
 fi
 if [ -d /sys/firmware/efi/efivars ]; then
     echo " * Startlader fuer UEFI"
-    "${APT[@]}" install grub-efi
+    # Mit signiertem Startprogramm (shim + signiertes GRUB), damit der PC auch mit eingeschaltetem Secure Boot startet
+    "${APT[@]}" install grub-efi grub-efi-amd64-signed shim-signed efibootmgr
 else
     echo " * Startlader fuer BIOS"
     "${APT[@]}" install grub-pc
@@ -751,6 +795,15 @@ test -x /usr/bin/calamares
 dpkg-divert --local --rename --divert /usr/bin/calamares.real --add /usr/bin/calamares
 cat > /usr/bin/calamares <<'WRAP3'
 #!/bin/sh
+# Ganz am Anfang: Hinweis auf das Programm zum Mitnehmen der Windows-Daten (liegt auf dem Stick)
+kdialog --title "SyZ OS installieren" --yes-label "Weiter zur Installation" --no-label "Abbrechen" --yesno "Dateien und Programme von Windows mitnehmen?
+
+Das geht ganz einfach: Starten Sie Ihren PC wie gewohnt in Windows und stecken Sie diesen Stick an. Öffnen Sie dort den Stick und doppelklicken Sie auf Windows-SyZOS-Transfer. Wählen Sie aus, was Sie mitnehmen wollen. Danach starten Sie hier wieder vom Stick.
+
+Haben Sie das schon gemacht oder brauchen Sie es nicht? Dann geht es mit „Weiter zur Installation“ los.
+
+Achtung: Wenn Sie Windows ersetzen, sind alle Dateien auf diesem PC danach gelöscht." 2>/dev/null
+[ "$?" = 1 ] && exit 0
 STICK=""
 QUELLE=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null || findmnt -n -o SOURCE /usr/lib/live/mount/medium 2>/dev/null)
 if [ -n "$QUELLE" ] && [ -b "$QUELLE" ]; then
