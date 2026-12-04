@@ -188,6 +188,7 @@ printf '[Desktop Entry]\nType=Application\nName=Screenshot (Bereich)\nIcon=spect
 # Rechtsklick im Explorer: "ZIP-Datei erstellen" (statt "Komprimieren")
 install -m 755 "$SRC/syz-arbeitsplatz.py" $INC/usr/local/bin/syz-arbeitsplatz
 python3 -B "$SRC/syz-arbeitsplatz.py" --selftest
+printf '[Desktop Entry]\nType=Application\nName=Arbeitsplatz\nComment=Festplatten und USB-Sticks anzeigen\nIcon=computer\nExec=/usr/local/bin/syz-arbeitsplatz\nCategories=System;\nKeywords=Computer;Laufwerke;Festplatte;USB;Stick;\n' > $INC/usr/share/applications/syz-arbeitsplatz.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Laufwerkswache\nExec=/usr/local/bin/syz-arbeitsplatz --wache\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-laufwerkswache.desktop
 install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
 python3 -B "$SRC/syz-zip.py" --selftest
@@ -784,7 +785,7 @@ fi
 JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
 var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2); p.floating = false;
 p.addWidget("org.kde.plasma.panelspacer");
-var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-start"); menu.writeConfig("favorites", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
+var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-start"); menu.writeConfig("favorites", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:syz-arbeitsplatz.desktop", "applications:systemsettings.desktop"]); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
 var tasks = p.addWidget("org.kde.plasma.icontasks"); tasks.currentConfigGroup = ["General"]; tasks.writeConfig("fill", false); tasks.writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]);
 var rest = ["panelspacer", "marginsseparator", "systemtray", "digitalclock", "showdesktop"]; for (var j = 0; j < rest.length; j++) { p.addWidget("org.kde.plasma." + rest[j]); }
 var d = desktops(); for (var k = 0; k < d.length; k++) { d[k].currentConfigGroup = ["General"]; d[k].writeConfig("iconSize", 2); d[k].reloadConfig(); }'
