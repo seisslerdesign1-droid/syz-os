@@ -193,7 +193,6 @@ install -m 755 "$SRC/syz-willkommen.py" $INC/usr/local/bin/syz-willkommen
 printf '[Desktop Entry]\nType=Application\nName=SyZ Geraete\nExec=/usr/local/bin/syz-geraete\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-geraete.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Willkommen\nExec=sh -c "sleep 15; /usr/local/bin/syz-willkommen"\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-willkommen.desktop
 # Menuepunkt "Spiele" gibt es immer (leere Kategorien blendet das Startmenue aus)
-printf '[Desktop Entry]\nType=Application\nName=Spiele finden\nGenericName=Spiele\nComment=Neue Spiele im SyZ-Store suchen\nIcon=applications-games\nExec=/usr/local/bin/syz-store\nCategories=Game;\nKeywords=spiele;games;spielen;\n' > $INC/usr/share/applications/syz-spiele.desktop
 # Auf dem Stick: Programm zum Mitnehmen der Windows-Daten (Rufus legt es in den Hauptordner des Sticks)
 mkdir -p config/includes.binary
 if [ -f "$SRC/transfer/Windows-SyZOS-Transfer.exe" ]; then
