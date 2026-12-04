@@ -144,7 +144,7 @@ Comment=PDFs öffnen, beschriften, unterschreiben und drucken
 Icon=application-pdf
 Exec=/usr/local/bin/syz-pdf %f
 MimeType=application/pdf;
-Categories=Office;Viewer;
+Categories=Office;
 Keywords=pdf;unterschrift;drucken;
 EOF
 IDS=$(cd "$SRC" && python3 -B -c 'import runpy; print(" ".join(a[0] for a in runpy.run_path("syz-store.py", run_name="x")["APPS"] if "." in a[0]))')
