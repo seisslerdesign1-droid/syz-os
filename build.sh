@@ -744,7 +744,7 @@ fi
 JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
 var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2); p.floating = false;
 p.addWidget("org.kde.plasma.panelspacer");
-var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-start"); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
+var menu = p.addWidget("org.kde.plasma.kickoff"); menu.currentConfigGroup = ["General"]; menu.writeConfig("icon", "syz-start"); menu.writeConfig("favorites", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]); menu.currentConfigGroup = ["Shortcuts"]; menu.writeConfig("global", "Alt+F1");
 var tasks = p.addWidget("org.kde.plasma.icontasks"); tasks.currentConfigGroup = ["General"]; tasks.writeConfig("fill", false); tasks.writeConfig("launchers", ["applications:syz-chrome.desktop", "applications:syz-store.desktop", "applications:org.kde.dolphin.desktop", "applications:systemsettings.desktop"]);
 var rest = ["panelspacer", "marginsseparator", "systemtray", "digitalclock", "showdesktop"]; for (var j = 0; j < rest.length; j++) { p.addWidget("org.kde.plasma." + rest[j]); }
 var d = desktops(); for (var k = 0; k < d.length; k++) { d[k].currentConfigGroup = ["General"]; d[k].writeConfig("iconSize", 2); d[k].reloadConfig(); }'
