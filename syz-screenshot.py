@@ -102,8 +102,11 @@ def gui():
 
     app.aboutToQuit.connect(lambda: os.path.exists(datei) and os.remove(datei))
     w = Wahl()
-    w.show()
-    mitte(w)
+    if "--bereich" in sys.argv:
+        QTimer.singleShot(0, lambda: w.start(["-r"]))
+    else:
+        w.show()
+        mitte(w)
     return app.exec()
 
 

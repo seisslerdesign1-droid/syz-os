@@ -184,6 +184,7 @@ install -m 755 "$SRC/syz-bootmenu.py" $INC/usr/local/sbin/syz-bootmenu
 install -m 755 "$SRC/syz-screenshot.py" $INC/usr/local/bin/syz-screenshot
 python3 -B "$SRC/syz-screenshot.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=Screenshot\nGenericName=Bildschirmfoto\nComment=Bildschirmfoto aufnehmen (Druck-Taste)\nIcon=spectacle\nExec=/usr/local/bin/syz-screenshot\nCategories=Utility;\nKeywords=screenshot;bildschirmfoto;ausschneiden;\n' > $INC/usr/share/applications/syz-screenshot.desktop
+printf '[Desktop Entry]\nType=Application\nName=Screenshot (Bereich)\nIcon=spectacle\nExec=/usr/local/bin/syz-screenshot --bereich\nNoDisplay=true\n' > $INC/usr/share/applications/syz-screenshot-bereich.desktop
 # Rechtsklick im Explorer: "ZIP-Datei erstellen" (statt "Komprimieren")
 install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
 python3 -B "$SRC/syz-zip.py" --selftest
@@ -498,8 +499,14 @@ Show Desktop=Meta+D,Meta+D,Show Desktop
 _launch=Ctrl+Shift+Esc\tCtrl+Alt+Del\tMeta+Esc
 
 [services][org.kde.spectacle.desktop]
+_launch=none
+RectangularRegionScreenShot=none
+
+[services][syz-screenshot.desktop]
 _launch=Print
-RectangularRegionScreenShot=Meta+Shift+S\tMeta+Shift+Print
+
+[services][syz-screenshot-bereich.desktop]
+_launch=Meta+Shift+S\tMeta+Shift+Print
 
 [services][org.kde.dolphin.desktop]
 _launch=Meta+E
@@ -770,10 +777,6 @@ if [ -f /usr/share/wallpapers/syz-himmel/contents/images/1672x941.png ]; then
 else
   plasma-apply-wallpaperimage /usr/share/wallpapers/syz/wallpaper.png
 fi
-# Druck-Taste startet unser Bildschirmfoto statt Spectacle
-kwriteconfig6 --file kglobalshortcutsrc --group services --group org.kde.spectacle.desktop --key _launch none
-kwriteconfig6 --file kglobalshortcutsrc --group services --group syz-screenshot.desktop --key _launch Print
-systemctl --user restart plasma-kglobalaccel.service > /dev/null 2>&1 || true
 # Taskleiste: Menueknopf und Symbole in der Mitte, Uhr und Statussymbole rechts
 JS='var old = panels(); for (var i = old.length - 1; i >= 0; i--) { old[i].remove(); }
 var p = new Panel; p.location = "bottom"; p.height = 2 * Math.ceil(gridUnit * 2.5 / 2); p.floating = false;
