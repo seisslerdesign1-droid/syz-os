@@ -190,6 +190,9 @@ install -m 755 "$SRC/syz-arbeitsplatz.py" $INC/usr/local/bin/syz-arbeitsplatz
 python3 -B "$SRC/syz-arbeitsplatz.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=Arbeitsplatz\nComment=Festplatten und USB-Sticks anzeigen\nIcon=computer\nExec=/usr/local/bin/syz-arbeitsplatz\nCategories=System;\nKeywords=Computer;Laufwerke;Festplatte;USB;Stick;\n' > $INC/usr/share/applications/syz-arbeitsplatz.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Laufwerkswache\nExec=/usr/local/bin/syz-arbeitsplatz --wache\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-laufwerkswache.desktop
+install -m 755 "$SRC/syz-bthinweis.py" $INC/usr/local/bin/syz-bthinweis
+python3 -B "$SRC/syz-bthinweis.py" --selftest
+printf '[Desktop Entry]\nType=Application\nName=SyZ Bluetooth-Hinweis\nExec=/usr/local/bin/syz-bthinweis\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-bthinweis.desktop
 install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
 python3 -B "$SRC/syz-zip.py" --selftest
 mkdir -p $INC/usr/share/kio/servicemenus
