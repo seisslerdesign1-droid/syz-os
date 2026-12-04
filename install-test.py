@@ -356,6 +356,12 @@ def install(uefi, password):
         time.sleep(25)
         vm.photo("stick-desktop")
         vm.click("installieren", which=0, double=True)
+        # Ganz am Anfang kommt der Hinweis auf das Windows-Transfer-Programm
+        hinweis = vm.see("Weiter zur Installation", timeout=90)
+        check("Installer: erster Bildschirm weist auf Windows-SyZOS-Transfer hin", hinweis and vm.see("Transfer", timeout=5))
+        if hinweis:
+            vm.photo("installer-hinweis")
+            vm.click("Weiter zur Installation", which=0)
         if not vm.see("Willkommen", timeout=90):
             vm.photo("kein-installationsfenster")
             raise Abort("Das Installationsprogramm erscheint nicht.")
