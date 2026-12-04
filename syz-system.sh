@@ -878,6 +878,23 @@ PLATZPATCH
   done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
 ) || true
+# Ueberall "Desktop" statt "Arbeitsflaeche" (Uebersetzungsdateien und Menueeintraege)
+(
+  set +e
+  n=0
+  for mo in $(grep -rl --include=*.mo "Arbeitsfl" /usr/share/locale/de/LC_MESSAGES 2>/dev/null); do
+    if msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null; then
+      perl -0pi -e 's/Arbeitsflächen(?=[a-zäöüß-])/Desktop/g; s/Arbeitsflächen/Desktops/g; s/Arbeitsfläche(?=[a-zäöüß])/Desktop/g; s/Arbeitsfläche/Desktop/g; s/arbeitsfläche/desktop/g' /tmp/syz-t.po
+      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null; then cp /tmp/syz-t.mo "$mo"; n=$((n+1)); fi
+    fi
+  done
+  rm -f /tmp/syz-t.po /tmp/syz-t.mo
+  echo "DESKTOP-WORT: Uebersetzungsdateien geaendert: $n"
+  for f in $(grep -rl "Arbeitsfl" /usr/share/applications /usr/share/kservices5 /usr/share/kglobalaccel 2>/dev/null); do
+    perl -pi -e 's/Arbeitsflächen/Desktops/g; s/Arbeitsfläche/Desktop/g' "$f"
+  done
+  echo "DESKTOP-WORT: Rest mit Arbeitsfl in Menueeintraegen: $(grep -rl 'Arbeitsfl' /usr/share/applications 2>/dev/null | wc -l)"
+) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
 (
   set +e
