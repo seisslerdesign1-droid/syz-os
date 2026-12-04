@@ -191,6 +191,30 @@ python3 -B "$SRC/syz-arbeitsplatz.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=Arbeitsplatz\nComment=Festplatten und USB-Sticks anzeigen\nIcon=computer\nExec=/usr/local/bin/syz-arbeitsplatz\nCategories=System;\nKeywords=Computer;Laufwerke;Festplatte;USB;Stick;\n' > $INC/usr/share/applications/syz-arbeitsplatz.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Laufwerkswache\nExec=/usr/local/bin/syz-arbeitsplatz --wache\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-laufwerkswache.desktop
 install -m 755 "$SRC/syz-bthinweis.py" $INC/usr/local/bin/syz-bthinweis
+cat > $INC/usr/local/bin/syz-btsenden <<'BTSEOF'
+#!/bin/sh
+# Dateien per Bluetooth an ein Geraet schicken (Auswahlfenster von KDE)
+BIN=$(command -v bluedevil-sendfile || command -v bluedevilsendfile)
+[ -n "$BIN" ] || { kdialog --error "Das Bluetooth-Programm wurde nicht gefunden."; exit 1; }
+n=$#
+i=0
+while [ $i -lt $n ]; do f="$1"; shift; set -- "$@" -f "$f"; i=$((i+1)); done
+exec "$BIN" "$@"
+BTSEOF
+chmod 755 $INC/usr/local/bin/syz-btsenden
+cat > $INC/usr/share/kio/servicemenus/syz-bluetooth.desktop <<'BTMEOF'
+[Desktop Entry]
+Type=Service
+MimeType=all/allfiles;
+Actions=syzbt;
+X-KDE-Priority=TopLevel
+X-KDE-StartupNotify=false
+
+[Desktop Action syzbt]
+Name=Per Bluetooth senden
+Icon=preferences-system-bluetooth
+Exec=/usr/local/bin/syz-btsenden %F
+BTMEOF
 python3 -B "$SRC/syz-bthinweis.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=SyZ Bluetooth-Hinweis\nExec=/usr/local/bin/syz-bthinweis\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-bthinweis.desktop
 install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
