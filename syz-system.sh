@@ -291,7 +291,6 @@ import glob, re
 dateien = glob.glob("/usr/share/kxmlgui*/gwenview/gwenviewui.rc")
 print("GWENVIEW-RC:", dateien)
 neu = """<ToolBar name="mainToolBar" noMerge="1" iconText="icontextright">
-    <Action name="view" />
     <Action name="go_previous" />
     <Action name="go_next" />
     <Separator />
