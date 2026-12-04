@@ -230,7 +230,8 @@ for d in /usr/share/wallpapers/*; do
 done
 for f in /usr/share/applications/debian-*.desktop /usr/share/applications/calamares.desktop /usr/share/applications/org.kde.plasma.emojier.desktop /usr/share/applications/org.kde.konsole.desktop /usr/share/applications/org.kde.kate.desktop /usr/share/applications/org.kde.kinfocenter.desktop /usr/share/applications/org.kde.partitionmanager.desktop; do
   [ -f "$f" ] || continue
-  grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
+  sed -i '/^NoDisplay=/d' "$f"
+  sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
 done
 for f in /usr/share/applications/systemsettings.desktop /usr/share/applications/org.kde.systemsettings.desktop; do
   [ -f "$f" ] && sed -i 's/^Icon=.*/Icon=syz-zahnrad/' "$f"
@@ -274,9 +275,11 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
          /usr/share/applications/cups.desktop /usr/share/applications/hplip*.desktop /usr/share/applications/org.kde.print-queue.desktop \
          /usr/share/applications/libreoffice-startcenter.desktop /usr/share/applications/org.kde.okular.desktop /usr/share/applications/libreoffice-draw.desktop /usr/share/applications/libreoffice-math.desktop \
          /usr/share/applications/org.kde.konqueror.desktop /usr/share/applications/konqueror.desktop /usr/share/applications/kfmclient*.desktop /usr/share/applications/org.rncbc.qsynth.desktop /usr/share/applications/qsynth.desktop /usr/share/applications/net.lutris.Lutris.desktop /usr/share/applications/lutris.desktop \
+         /usr/share/applications/org.kde.kmenuedit.desktop /usr/share/applications/system-config-printer.desktop /usr/share/applications/timeshift-gtk.desktop /usr/share/applications/org.kde.kde-add-printer.desktop \
          /usr/share/applications/org.kde.kfind.desktop /usr/share/applications/org.kde.drkonqi*.desktop /usr/share/applications/org.kde.keditfiletype.desktop; do
   [ -f "$f" ] || continue
-  grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
+  sed -i '/^NoDisplay=/d' "$f"
+  sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
 done
 # Menuekategorie "Dienstprogramme" heisst bei Windows "Zubehoer"
 for f in /usr/share/desktop-directories/*utilities*.directory /usr/share/desktop-directories/*Utility*.directory; do

@@ -852,6 +852,7 @@ chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop /etc/skel/
 mkdir -p /var/lib/flatpak/exports/share/applications
 STORE=/usr/share/applications/org.kde.discover.desktop
 if [ -f $STORE ]; then
+  sed -i '/^NoDisplay=/d' $STORE
   sed -i '/^\[Desktop Entry\]/a NoDisplay=true' $STORE
 fi
 find /usr/lib -path '*plugins/discover/kns-backend.so' -delete
