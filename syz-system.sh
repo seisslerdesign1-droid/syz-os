@@ -10,6 +10,8 @@ for profil in AC Battery LowBattery; do
   printf '[%s][SuspendAndShutdown]\nAutoSuspendAction=0\nLidAction=0\n\n' $profil
 done | tee $INC/etc/skel/.config/powerdevilrc > $INC/etc/xdg/powerdevilrc
 printf '[Daemon]\nAutolock=false\nLockOnResume=false\nTimeout=0\n' | tee $INC/etc/skel/.config/kscreenlockerrc > $INC/etc/xdg/kscreenlockerrc
+# Bildschirmecken: keine Aktion (die Uebersicht links oben stoerte, wenn die Maus in die Ecke kam)
+printf '[Effect-overview]\nBorderActivate=9\n\n[Effect-windowview]\nBorderActivate=9\nBorderActivateAll=9\n\n[Effect-cube]\nBorderActivate=9\n\n[ElectricBorders]\nTopLeft=None\nTopRight=None\nBottomLeft=None\nBottomRight=None\nTop=None\nBottom=None\nLeft=None\nRight=None\n' | tee $INC/etc/skel/.config/kwinrc > $INC/etc/xdg/kwinrc
 printf '[Login]\nIdleAction=ignore\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\n' > $INC/etc/systemd/logind.conf.d/syz.conf
 # Anmeldebildschirm: Bildschirm bleibt an
 cat > $INC/etc/X11/xorg.conf.d/10-syz-bildschirm.conf <<'EOF'
