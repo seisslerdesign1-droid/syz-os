@@ -1069,6 +1069,9 @@ PSTEOF
   systemctl enable syz-programme.path syz-programme-start.service
   /usr/local/sbin/syz-programme
 ) || true
+# Diagnose fuer spaeter: Aufbau des Bluetooth-Symbols in der Leiste (QML-Dateien)
+echo "BLUETOOTH-APPLET:"; find /usr/share/plasma/plasmoids/org.kde.plasma.bluetooth -type f 2>/dev/null | sort | sed 's/^/  /'
+for f in $(find /usr/share/plasma/plasmoids/org.kde.plasma.bluetooth -name 'DeviceItem.qml' 2>/dev/null); do echo "BLUETOOTH-DEVICEITEM: $f"; grep -n -i "action\|remove\|forget\|unpair" "$f" | head -40 | sed 's/^/  /'; done
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
 (
   set +e
