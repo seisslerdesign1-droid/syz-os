@@ -1072,6 +1072,31 @@ PSTEOF
 # Diagnose fuer spaeter: Aufbau des Bluetooth-Symbols in der Leiste (QML-Dateien)
 echo "BLUETOOTH-APPLET:"; find /usr/share/plasma/plasmoids/org.kde.plasma.bluetooth -type f 2>/dev/null | sort | sed 's/^/  /'
 for f in $(find /usr/share/plasma/plasmoids/org.kde.plasma.bluetooth -name 'DeviceItem.qml' 2>/dev/null); do echo "BLUETOOTH-DEVICEITEM: $f"; grep -n -i "action\|remove\|forget\|unpair" "$f" | head -40 | sed 's/^/  /'; done
+# Bluetooth-Liste in der Leiste: Eintrag "Gerät entfernen" (mit Sicherung; nur wenn die erwarteten Stellen gefunden werden)
+(
+  set +e
+  python3 - <<'BTQML'
+import glob, re
+for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/contents/ui/DeviceItem.qml"):
+    t = open(f, encoding="utf-8").read()
+    if "Gerät entfernen" in t:
+        print("BLUETOOTH-ENTFERNEN SCHON DA:", f)
+        continue
+    m = re.search(r"contextualActions\s*:\s*\[", t)
+    if not m or "Device" not in t:
+        print("BLUETOOTH-ENTFERNEN NICHT MOEGLICH (Anker fehlt):", f)
+        continue
+    neu_aktion = ('\n        PlasmaCore.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
+                  '            onTriggered: Adapter.removeDevice(Device)\n        },')
+    t2 = t[:m.end()] + neu_aktion + t[m.end():]
+    if t2.count("{") != t2.count("}") or t2.count("[") != t2.count("]"):
+        print("BLUETOOTH-ENTFERNEN ABGEBROCHEN (Klammern):", f)
+        continue
+    open(f + ".orig", "w", encoding="utf-8").write(t)
+    open(f, "w", encoding="utf-8").write(t2)
+    print("BLUETOOTH-ENTFERNEN EINGEBAUT:", f, "PlasmaCore im Kopf:", "PlasmaCore" in t)
+BTQML
+) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
 (
   set +e
