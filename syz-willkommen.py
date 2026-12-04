@@ -58,6 +58,32 @@ NOISE = re.compile(
     r"hp |dell |lenovo|asus|acer|msi |support|helper|installer|setup)", re.I)
 
 
+
+# ---------------------------------------------------------------- Email-Anleitungen
+# (Anbieter, Text, Adresse zum Oeffnen oder None). Quellen: Hilfeseiten der Anbieter, Stand 2026-12.
+EMAIL_ANLEITUNGEN = [
+    ("Gmail", "Beim Einrichten auf „Mit Google anmelden“ klicken und im Google-Fenster anmelden. "
+              "Das normale Google-Passwort genügt dort.", None),
+    ("Outlook, Hotmail, Live", "Beim Einrichten auf „Mit Microsoft anmelden“ klicken und im Microsoft-Fenster anmelden.", None),
+    ("Yahoo", "Beim Einrichten im Yahoo-Fenster anmelden (normales Yahoo-Passwort). "
+              "Klappt das nicht, bei Yahoo ein App-Passwort erzeugen und das statt des Passworts eingeben.",
+     "https://help.yahoo.com/kb/SLN15241.html"),
+    ("WEB.DE", "Einmal im Postfach im Browser: Einstellungen, „POP3/IMAP Abruf“, Haken bei "
+               "„POP3 und IMAP Zugriff erlauben“ setzen, speichern. Danach Adresse und Passwort eingeben.",
+     "https://hilfe.web.de/email/einstellungen/pop3-imap-einschalten.html"),
+    ("GMX", "Einmal im Postfach im Browser: Einstellungen, „POP3/IMAP Abruf“, Haken bei "
+            "„POP3 und IMAP Zugriff erlauben“ setzen, speichern. Danach Adresse und Passwort eingeben.",
+     "https://www.gmx.net"),
+    ("T-Online (Telekom)", "Zuerst im E-Mail-Center ein eigenes „Passwort für E-Mail-Programme“ festlegen "
+                           "(Zahnrad, Alle Einstellungen, Passwörter). Dieses Passwort danach hier eingeben.",
+     "https://kommunikationsdienste.t-online.de/redirects/mailapp/prod/webmail/direct/settings"),
+    ("iCloud (Apple)", "Bei Apple ein App-spezifisches Passwort erzeugen (Anmelden und Sicherheit, "
+                       "App-spezifische Passwörter) und dieses statt des Apple-Passworts eingeben.",
+     "https://account.apple.com"),
+    ("Eigene Adresse (z. B. IONOS, Strato)", "Adresse und das Passwort des Postfachs eingeben, "
+                                              "der Rest läuft von selbst. Es zählt das Postfach-Passwort, nicht das der Kundenseite.", None),
+]
+
 # ---------------------------------------------------------------- Logik ohne Oberflaeche
 
 def xdg_dir(kind, fallback):
@@ -189,7 +215,7 @@ def human(n):
 # ---------------------------------------------------------------- Oberflaeche
 
 def gui():
-    from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
+    from PyQt6.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
     from PyQt6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                  QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -272,13 +298,22 @@ def gui():
                       "Schön, dass Sie da sind. In wenigen Schritten richten wir alles ein. "
                       "Was Sie nicht brauchen, können Sie überspringen.", next_text="Los geht's")
             if not online():
-                lay = self.page("internet", "Mit dem Internet verbinden",
-                                "Für Programme und Updates brauchen wir das Internet. Wählen Sie Ihr WLAN aus.",
-                                skip=True)
+                lay = self.page("internet", "Mit dem WLAN verbinden",
+                                "Für Programme und Updates brauchen wir das Internet. Klicken Sie auf den Knopf, "
+                                "wählen Sie Ihr WLAN aus und geben Sie das Passwort ein. "
+                                "Das ist dasselbe Fenster wie unten rechts bei dem WLAN-Symbol. "
+                                "Mit Netzwerkkabel verbinden Sie sich von selbst.", skip=True)
                 b = QPushButton("WLAN auswählen")
-                b.clicked.connect(lambda: subprocess.Popen(["kcmshell6", "kcm_networkmanagement"]))
+                b.setStyleSheet("font-size: 16px; padding: 10px;")
+                b.clicked.connect(self.open_wlan)
                 lay.addWidget(b)
+                self.net_status = QLabel("")
+                self.net_status.setStyleSheet("font-size: 15px;")
+                lay.addWidget(self.net_status)
                 lay.addStretch(1)
+                self.net_timer = QTimer(self)
+                self.net_timer.timeout.connect(self.check_online)
+                self.net_timer.start(2000)
             if self.folders:
                 lay = self.page("dateien", "Ihre Dateien von Windows",
                                 "Diese Ordner wurden von Windows mitgebracht. Wählen Sie, was übernommen werden soll. "
@@ -318,11 +353,29 @@ def gui():
                 il.addStretch(1)
                 area.setWidget(inner)
                 lay.addWidget(area, 1)
-            lay = self.page("mail", "Email mit einem Klick einrichten",
-                            "Geben Sie im nächsten Fenster Ihre Email-Adresse und Ihr Passwort ein. "
-                            "Der Rest geht von selbst. Bei Gmail oder Outlook meldet man sich im Fenster des Anbieters an.",
-                            skip=True, next_text="Email einrichten")
-            lay.addStretch(1)
+            lay = self.page("mail", "Email blitzschnell einrichten",
+                            "Klicken Sie auf „Email einrichten“ und geben Sie Adresse und Passwort ein. "
+                            "Der Rest läuft von selbst. Bei manchen Anbietern ist vorher ein kleiner Schritt nötig. "
+                            "Hier steht, was Sie bei Ihrem Anbieter tun:", skip=True, next_text="Email einrichten")
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            inner = QWidget()
+            il = QVBoxLayout(inner)
+            for name, text, url in EMAIL_ANLEITUNGEN:
+                head = QLabel("<b>%s</b>" % name)
+                head.setStyleSheet("font-size: 15px;")
+                il.addWidget(head)
+                body = QLabel(text)
+                body.setWordWrap(True)
+                body.setStyleSheet("font-size: 14px;")
+                il.addWidget(body)
+                if url:
+                    btn = QPushButton("Seite dazu öffnen")
+                    btn.clicked.connect(lambda _=False, u=url: subprocess.Popen(["xdg-open", u]))
+                    il.addWidget(btn)
+            il.addStretch(1)
+            area.setWidget(inner)
+            lay.addWidget(area, 1)
             self.page("tipps", "Gut zu wissen",
                       "• Einen Virenschutz brauchen Sie nicht.\n"
                       "• Windows-Taste + E: Explorer\n• Windows-Taste + D: Desktop zeigen\n"
@@ -338,6 +391,22 @@ def gui():
             lay.addWidget(self.bar)
             lay.addStretch(1)
             self.pages[-1]["w"].setProperty("final", True)
+
+        def open_wlan(self):
+            """Das WLAN-Fenster, wie bei Klick auf das WLAN-Symbol in der Taskleiste (gleiches Programm in eigenem Fenster)."""
+            for cmd in (["plasmawindowed", "org.kde.plasma.networkmanagement"], ["kcmshell6", "kcm_networkmanagement"]):
+                if shutil.which(cmd[0]):
+                    subprocess.Popen(cmd)
+                    return
+            self.net_status.setText("Klicken Sie unten rechts in der Taskleiste auf das WLAN-Symbol.")
+
+        def check_online(self):
+            if self.pages[self.index]["key"] != "internet":
+                return
+            if online():
+                self.net_timer.stop()
+                self.net_status.setText("✓ Verbunden")
+                QTimer.singleShot(1200, self.go_next)
 
         # Ablauf ------------------------------------------------------
         def show_page(self, i):
@@ -482,6 +551,8 @@ def selftest():
         errors = copy_tree(folders[0]["pfad"], os.path.join(d, "ziel"), got.append)
         assert errors == 0 and sum(got) == 100 and os.path.exists(os.path.join(d, "ziel/sub/a.jpg"))
     assert human(1536) == "1,5 KB"
+    assert len(EMAIL_ANLEITUNGEN) >= 7 and all(len(x) == 3 and x[1] for x in EMAIL_ANLEITUNGEN)
+    assert all(u is None or u.startswith("https://") for _, _, u in EMAIL_ANLEITUNGEN)
     try:
         QApplication, Wizard = gui()
     except ImportError:

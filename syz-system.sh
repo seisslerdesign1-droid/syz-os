@@ -287,12 +287,19 @@ done
 # Thunderbird heisst auch im Programm selbst (Fenstertitel, Ueber-Dialog) "Email": Markentexte in omni.ja und Sprachpaket aendern
 python3 - <<'PYMAIL' || echo "EMAIL-NAME-FEHLER"
 import glob, os, re, shutil, zipfile
-ziele = glob.glob("/usr/lib/thunderbird/omni.ja") + glob.glob("/usr/lib/thunderbird/distribution/extensions/*.xpi") + glob.glob("/usr/lib/thunderbird/browser/omni.ja")
+ziele = []
+for wurzel in ("/usr/lib/thunderbird", "/usr/share/thunderbird", "/usr/lib/mozilla", "/usr/share/mozilla"):
+    for d, _, fs in os.walk(wurzel, followlinks=True):
+        for f in fs:
+            if f.endswith(".xpi") or f == "omni.ja":
+                ziele.append(os.path.realpath(os.path.join(d, f)))
+ziele = sorted(set(ziele))
+print("EMAIL-NAME: gefundene Pakete", ziele)
 muster = re.compile(r"(^|/)(brand\.(properties|dtd|ftl)|brand-[a-z]+\.ftl)$")
 for z in ziele:
     try:
         with zipfile.ZipFile(z) as zf:
-            namen = [n for n in zf.namelist() if muster.search(n)]
+            namen = [n for n in zf.namelist() if muster.search(n) or (z.endswith('.xpi') and n.endswith(('.ftl', '.dtd', '.properties')))]
             if not namen:
                 continue
             daten = {n: zf.read(n) for n in namen}
@@ -649,10 +656,10 @@ fi
 if [ -d /sys/firmware/efi/efivars ]; then
     echo " * Startlader fuer UEFI"
     # Mit signiertem Startprogramm (shim + signiertes GRUB), damit der PC auch mit eingeschaltetem Secure Boot startet
-    "${APT[@]}" install grub-efi grub-efi-amd64-signed shim-signed efibootmgr
+    "${APT[@]}" install grub-efi grub-efi-amd64-signed shim-signed efibootmgr os-prober
 else
     echo " * Startlader fuer BIOS"
-    "${APT[@]}" install grub-pc
+    "${APT[@]}" install grub-pc os-prober
 fi
 rm -rf "$CHROOT/tmp/syz-apt"
 # Andere Betriebssysteme im Startmenue anbieten
@@ -762,6 +769,42 @@ for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
                 print("PASSWORT-SATZ GEPATCHT:", p)
 print("PASSWORT-SATZ DATEIEN:", n)
 PWPATCH
+) || true
+# Hinweis bei "Parallel dazu installieren": gross und deutlich, dass man den Platz fuer SyZ OS selbst einstellen muss
+(
+  set +e
+  python3 - <<'PLATZPATCH'
+import os, re
+muster = re.compile(rb"Select (?:a )?partition to shrink[^\0]*")
+n = 0
+for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            if os.path.islink(p) or ".so" not in f or "calamares" not in p.lower():
+                continue
+            try:
+                b = open(p, "rb").read()
+            except Exception:
+                continue
+            fund = muster.findall(b)
+            if not fund:
+                continue
+            for alt in set(fund):
+                for text in ("<h2>SyZ-Platz: Partition anklicken, Regler ziehen!</h2>",
+                             "<h2>Partition anklicken, Platz einstellen!</h2>",
+                             "<b>Partition anklicken, Platz einstellen!</b>"):
+                    neu = text.encode("utf-8")
+                    if len(neu) <= len(alt):
+                        break
+                else:
+                    print("PLATZ-HINWEIS: zu kurz fuer", alt); continue
+                b = b.replace(alt, neu + b"\0" * (len(alt) - len(neu)))
+                print("PLATZ-HINWEIS GEPATCHT:", p, alt, "->", text)
+                n += 1
+            open(p, "wb").write(b)
+print("PLATZ-HINWEIS DATEIEN:", n)
+PLATZPATCH
 ) || true
 python3 - <<'PY'
 import os
@@ -1063,6 +1106,22 @@ ExecStart=/usr/local/sbin/syz-hardware
 WantedBy=multi-user.target
 HWSVC
 systemctl enable syz-hardware.service
+# Startauswahl Windows/SyZ OS (nur wenn Windows auf dem PC ist), laeuft nach dem Start im Hintergrund
+cat > /etc/systemd/system/syz-bootmenu.service <<'BMSVC'
+[Unit]
+Description=SyZ Startauswahl fuer Windows und SyZ OS
+ConditionKernelCommandLine=!boot=live
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 60
+ExecStart=/usr/local/sbin/syz-bootmenu
+
+[Install]
+WantedBy=multi-user.target
+BMSVC
+systemctl enable syz-bootmenu.service
 # Sprache: Programme starten in der Sprache, in der das System installiert wurde (Systemsprache aus /etc/default/locale)
 cat > /usr/local/sbin/syz-sprache <<'SPRACHE'
 #!/bin/sh

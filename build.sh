@@ -179,6 +179,8 @@ mkdir -p $INC/usr/local/sbin
 install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
 install -m 755 "$SRC/syz-windows.py" $INC/usr/local/bin/syz-windows
 install -m 755 "$SRC/syz-deinstall.py" $INC/usr/local/bin/syz-deinstall
+install -m 755 "$SRC/syz-bootmenu.py" $INC/usr/local/sbin/syz-bootmenu
+python3 "$SRC/syz-bootmenu.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=SyZ Deinstallieren\nExec=sh -c "sleep 20; /usr/local/bin/syz-deinstall --scan"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-deinstall.desktop
 # SyZ Update: Fenster, Menueeintrag, Symbol auf dem Desktop, im Hintergrund Pruefung auf Neues
 install -m 755 "$SRC/syz-update.py" $INC/usr/local/bin/syz-update
@@ -300,6 +302,7 @@ fi
 SYZ_CATALOG=/tmp/appstream.xml.gz SYZ_ICONS="$PWD/$ICONDIR" QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-store.py" --selftest "$SRC/out"
 QT_QPA_PLATFORM=offscreen python3 -B "$SRC/syz-willkommen.py" --selftest
 python3 -B "$SRC/syz-geraete.py" --selftest
+echo "PLASMAWINDOWED: $(command -v plasmawindowed || echo FEHLT)"
 python3 -B "$SRC/syz-transfer.py" --selftest
 cat > $INC/usr/share/applications/syz-store.desktop <<'EOF'
 [Desktop Entry]
