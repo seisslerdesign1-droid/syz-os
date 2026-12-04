@@ -448,9 +448,11 @@ def inspect_disk(disk, uefi):
             check("Startlader %s installiert" % wanted,
                   re.search(r"Package: %s\nStatus: install ok installed" % wanted, status))
             if uefi:
-                for sb in ("shim-signed", "grub-efi-amd64-signed"):
-                    check("Secure Boot: %s installiert" % sb,
-                          re.search(r"Package: %s\nStatus: install ok installed" % sb, status))
+                log("GRUB-Pakete:", re.findall(r"^Package: ((?:grub|shim)[^\n]*)\nStatus: ([^\n]*)", status, re.M))
+                check("Secure Boot: shim-signed installiert", re.search(r"Package: shim-signed\nStatus: install ok installed", status))
+                signiert = os.path.exists(mount + "/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed")
+                check("Secure Boot: signiertes GRUB installiert",
+                      signiert or re.search(r"Package: grub-efi-amd64-signed\nStatus: install ok installed", status), "Datei da: %s" % signiert)
                 esp = [r for r in parts if len(r) == 3 and r[1] == "vfat"]
                 if esp:
                     run("mkdir", "-p", mount + "/boot/efi")
