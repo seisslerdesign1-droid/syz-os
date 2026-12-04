@@ -253,6 +253,7 @@ ren() {
 }
 ren org.kde.gwenview.desktop "Bilderanzeige" "Bilder ansehen" "bilder;fotos;bild;foto;"
 ren org.kde.spectacle.desktop "Screenshot" "Bildschirmfoto" "screenshot;bildschirmfoto;ausschneiden;"
+ren org.kde.kwrite.desktop "Texteditor" "Einfache Texte bearbeiten" "editor;notepad;text;txt;schreiben;"
 ren org.kde.kcalc.desktop "Rechner" "Taschenrechner" "rechner;taschenrechner;"
 ren org.kde.ark.desktop "ZIP-Dateien entpacken" "Archive" "zip;entpacken;rar;archiv;"
 ren thunderbird.desktop "Email" "Email" "mail;email;e-mail;post;outlook;"
