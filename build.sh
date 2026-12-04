@@ -16,7 +16,7 @@ plasma-discover-backend-fwupd flatpak fwupd xdg-desktop-portal-kde xdg-user-dirs
 dolphin konsole kate kcalc gwenview kde-spectacle okular ark partitionmanager kinfocenter
 thunderbird thunderbird-l10n-de vlc timeshift inkscape
 unattended-upgrades network-manager wpasupplicant wireless-regdb bluez usb-modeswitch
-udisks2 ntfs-3g exfatprogs dosfstools gettext
+udisks2 ntfs-3g exfatprogs dosfstools gettext keyd
 print-manager cups system-config-printer printer-driver-all ipp-usb sane-airscan simple-scan
 calamares calamares-settings-debian plymouth plymouth-themes
 locales task-german task-german-desktop task-german-kde-desktop

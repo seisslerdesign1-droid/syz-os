@@ -904,6 +904,36 @@ echo "MELDUNG-NEUES-GERAET:"; grep -rl --include=*.mo -e "eingerichtet" /usr/sha
   done
   echo "DESKTOP-WORT: Rest mit Arbeitsfl in Menueeintraegen: $(grep -rl 'Arbeitsfl' /usr/share/applications 2>/dev/null | wc -l)"
 ) || true
+# Strg + Alt wirkt wie die Alt-Gr-Taste (@, €, Klammern ...) - genau wie bei Windows
+(
+  set +e
+  mkdir -p /etc/keyd
+  cat > /etc/keyd/default.conf <<'KEYDEOF'
+[ids]
+*
+
+[control+alt]
+q = G-q
+e = G-e
+2 = G-2
+3 = G-3
+7 = G-7
+8 = G-8
+9 = G-9
+0 = G-0
+minus = G-minus
+rightbrace = G-rightbrace
+102nd = G-102nd
+m = G-m
+KEYDEOF
+  if command -v keyd >/dev/null 2>&1; then
+    echo "KEYD: $(keyd --version 2>&1 | head -1)"
+    keyd check /etc/keyd/default.conf 2>&1 | head -5 | sed 's/^/KEYD-PRUEFUNG: /'
+    systemctl enable keyd.service 2>&1 | head -2
+  else
+    echo "KEYD FEHLT"
+  fi
+) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
 (
   set +e
