@@ -884,6 +884,8 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     store = Store()
+    if len(sys.argv) > 2 and sys.argv[1] == "--kategorie" and sys.argv[2] in CATEGORIES:
+        store.pick(sys.argv[2])
     store.show()
     return app.exec()
 

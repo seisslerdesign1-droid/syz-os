@@ -313,6 +313,16 @@ Icon=syz-store
 Exec=/usr/local/bin/syz-store
 Categories=System;
 EOF
+# Menue "Spiele" bleibt sichtbar und fuehrt neue Nutzer direkt zu den Spielen im SyZ Store
+cat > $INC/usr/share/applications/syz-spiele.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Spiele finden und installieren
+Comment=Hier erscheinen später Ihre Spiele. Jetzt Spiele im SyZ Store ansehen.
+Icon=syz-store
+Exec=/usr/local/bin/syz-store --kategorie Spiele
+Categories=Game;
+EOF
 cp $INC/usr/share/applications/syz-store.desktop $INC/etc/skel/Desktop/syz-store.desktop
 cat > $INC/usr/share/icons/hicolor/scalable/apps/syz-store.svg <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d9488"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#g)"/><path d="M34 48h60l-6 58H40zM48 48V40a16 16 0 0 1 32 0v8" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/></svg>
