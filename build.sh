@@ -14,7 +14,7 @@ kde-plasma-desktop sddm sddm-theme-breeze plasma-nm plasma-pa powerdevil bluedev
 plasma-systemmonitor pciutils plasma-firewall ufw plasma-discover plasma-discover-backend-flatpak
 plasma-discover-backend-fwupd flatpak fwupd xdg-desktop-portal-kde xdg-user-dirs
 dolphin konsole kate kcalc gwenview kde-spectacle okular ark partitionmanager kinfocenter
-thunderbird thunderbird-l10n-de vlc timeshift
+thunderbird thunderbird-l10n-de vlc timeshift inkscape
 unattended-upgrades network-manager wpasupplicant wireless-regdb bluez usb-modeswitch
 udisks2 ntfs-3g exfatprogs dosfstools
 print-manager cups system-config-printer printer-driver-all ipp-usb sane-airscan simple-scan

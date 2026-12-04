@@ -264,8 +264,8 @@ ren system-config-printer.desktop "Drucker" "Drucker einrichten" "drucker;drucke
 ren libreoffice-writer.desktop 'Textverarbeitung ("Word")' "Texte schreiben" "word;text;brief;dokument;docx;"
 ren libreoffice-calc.desktop 'Tabellen ("Excel")' "Tabellen berechnen" "excel;tabelle;xlsx;"
 ren libreoffice-impress.desktop 'Präsentationen ("PowerPoint")' "Folien erstellen" "powerpoint;praesentation;folien;pptx;"
-ren libreoffice-draw.desktop 'Zeichnungen ("Visio")' "Zeichnungen und Diagramme" "visio;zeichnung;diagramm;flussdiagramm;"
-ren libreoffice-math.desktop 'Formeln ("Formeleditor")' "Mathematische Formeln schreiben" "formel;formeleditor;mathe;"
+ren org.inkscape.Inkscape.desktop "Grafikprogramm" "Zeichnen, Logos, Vektorgrafiken" "grafik;zeichnen;logo;vektor;corel;illustrator;inkscape;svg;"
+ren inkscape.desktop "Grafikprogramm" "Zeichnen, Logos, Vektorgrafiken" "grafik;zeichnen;logo;vektor;corel;illustrator;inkscape;svg;"
 ren net.lutris.Lutris.desktop "Windows-Spiele" "Windows-Spiele verwalten" "spiele;windows;"
 ren lutris.desktop "Windows-Spiele" "Windows-Spiele verwalten" "spiele;windows;"
 # Alles ausblenden, was man nicht von Hand aufrufen muss oder was von selbst laeuft
@@ -274,7 +274,7 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
          /usr/share/applications/org.kde.kwalletmanager*.desktop /usr/share/applications/org.freedesktop.systemd1*.desktop \
          /usr/share/applications/nm-connection-editor.desktop /usr/share/applications/org.kde.plasma.fallback-session*.desktop \
          /usr/share/applications/cups.desktop /usr/share/applications/hplip*.desktop /usr/share/applications/org.kde.print-queue.desktop \
-         /usr/share/applications/libreoffice-startcenter.desktop /usr/share/applications/org.kde.okular.desktop \
+         /usr/share/applications/libreoffice-startcenter.desktop /usr/share/applications/org.kde.okular.desktop /usr/share/applications/libreoffice-draw.desktop /usr/share/applications/libreoffice-math.desktop \
          /usr/share/applications/org.kde.kfind.desktop /usr/share/applications/org.kde.drkonqi*.desktop /usr/share/applications/org.kde.keditfiletype.desktop; do
   [ -f "$f" ] || continue
   grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
