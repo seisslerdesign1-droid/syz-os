@@ -57,5 +57,11 @@ jobs:
           montage -label '%f' -pointsize 20 -tile 3x -geometry 640x400+6+6 ./*.png "uebersicht-${{ matrix.art }}.jpg"
           gh release view pruefung > /dev/null 2>&1 || gh release create pruefung --prerelease --title "Testbilder (nicht herunterladen)" --notes "Bildschirmfotos der automatischen Pruefung." || true
           sleep 5
+          # Alte Testbilder loeschen (GitHub erlaubt hoechstens 1000 Dateien pro Release): nur die letzten 8 Laeufe behalten
+          gh api "repos/${{ github.repository }}/releases/tags/pruefung" --jq '.assets[]|[.id,.name]|@tsv' | while IFS=$'\t' read -r id name; do
+            n=${name#lauf}; n=${n%%-*}
+            case "$n" in ''|*[!0-9]*) continue;; esac
+            [ "$n" -lt $(( ${{ github.run_number }} - 8 )) ] && gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$id" > /dev/null || true
+          done
           for f in *.png *.jpg; do mv "$f" "lauf${{ github.run_number }}-$f"; done
-          gh release upload pruefung ./*.png ./*.jpg --clobber
+          gh release upload pruefung ./*.png ./*.jpg --clobber || true
