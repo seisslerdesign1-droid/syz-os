@@ -313,14 +313,14 @@ Icon=syz-store
 Exec=/usr/local/bin/syz-store
 Categories=System;
 EOF
-# Menue "Spiele" bleibt sichtbar und fuehrt neue Nutzer direkt zu den Spielen im SyZ Store
+# Menue "Spiele" bleibt sichtbar: ein Hinweis, dass installierte Spiele hier erscheinen
 cat > $INC/usr/share/applications/syz-spiele.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Spiele finden und installieren
-Comment=Hier erscheinen später Ihre Spiele. Jetzt Spiele im SyZ Store ansehen.
-Icon=syz-store
-Exec=/usr/local/bin/syz-store --kategorie Spiele
+Name=Hier erscheinen Ihre Spiele, sobald sie installiert sind
+Comment=Spiele installieren Sie zum Beispiel über den SyZ Store
+Icon=input-gaming
+Exec=kdialog --title "Spiele" --msgbox "Sobald Sie ein Spiel installiert haben, erscheint es hier im Menü."
 Categories=Game;
 EOF
 cp $INC/usr/share/applications/syz-store.desktop $INC/etc/skel/Desktop/syz-store.desktop
