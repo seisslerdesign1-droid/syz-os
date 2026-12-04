@@ -71,16 +71,26 @@ def belegung(mount):
         return None
 
 
+def einhaengen(pfad, mount=None):
+    """Gibt den Einhaengeort zurueck (haengt das Laufwerk bei Bedarf ein), sonst None."""
+    if mount:
+        return mount
+    r = subprocess.run(["udisksctl", "mount", "-b", pfad], capture_output=True, text=True, timeout=30)
+    text = r.stdout + r.stderr
+    if " at " in text:
+        return text.split(" at ", 1)[1].strip().rstrip(".").strip("`'")
+    if "AlreadyMounted" in text and " at " not in text:
+        for d in laufwerke():
+            if d["pfad"] == pfad and d["mount"]:
+                return d["mount"]
+    subprocess.run(["kdialog", "--error", "Das Laufwerk konnte nicht geöffnet werden.\n\n" + text.strip()])
+    return None
+
+
 def oeffnen(pfad, mount=None):
-    if not mount:
-        r = subprocess.run(["udisksctl", "mount", "-b", pfad], capture_output=True, text=True, timeout=30)
-        text = r.stdout + r.stderr
-        if " at " in text:
-            mount = text.split(" at ", 1)[1].strip().rstrip(".").strip("`'")
-        else:
-            subprocess.run(["kdialog", "--error", "Das Laufwerk konnte nicht geöffnet werden.\n\n" + text.strip()])
-            return
-    subprocess.Popen(["dolphin", "--new-window", mount])
+    ort = einhaengen(pfad, mount)
+    if ort:
+        subprocess.Popen(["dolphin", "--new-window", ort])
 
 
 def entfernen(l):
@@ -120,7 +130,9 @@ def wache():
                 bekannt.add(pfad)
                 if l["extern"]:
                     time.sleep(1)
-                    oeffnen(pfad, l["mount"])
+                    ort = einhaengen(pfad, l["mount"])
+                    if ort:
+                        subprocess.Popen(["/usr/local/bin/syz-arbeitsplatz", "--pfad", ort])
         bekannt &= set(jetzt)  # entfernte Laufwerke vergessen, damit ein erneutes Einstecken wieder öffnet
 
 
@@ -140,10 +152,10 @@ def selftest():
     print("ARBEITSPLATZ-OK")
 
 
-def fenster():
-    from PyQt6.QtCore import Qt, QTimer
-    from PyQt6.QtGui import QIcon
-    from PyQt6.QtWidgets import (QApplication, QFrame, QMenu, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
+def fenster(startpfad=None):
+    from PyQt6.QtCore import QDir, Qt, QTimer, QUrl
+    from PyQt6.QtGui import QDesktopServices, QFileSystemModel, QIcon
+    from PyQt6.QtWidgets import (QApplication, QFrame, QMenu, QPushButton, QStackedWidget, QTreeView, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
     app = QApplication(sys.argv)
     win = QWidget()
@@ -153,15 +165,99 @@ def fenster():
     app.setStyleSheet("QLabel#titel{font-size:20pt;font-weight:bold} QLabel#gruppe{font-size:13pt;font-weight:bold;margin-top:12px}"
                       "QFrame#zeile{border:1px solid transparent;border-radius:6px} QFrame#zeile:hover{background:palette(midlight);border-color:palette(mid)}")
     aussen = QVBoxLayout(win)
+    stapel = QStackedWidget()
+    aussen.addWidget(stapel)
+    seite0 = QWidget()
+    v0 = QVBoxLayout(seite0)
+    v0.setContentsMargins(0, 0, 0, 0)
     t = QLabel("Arbeitsplatz")
     t.setObjectName("titel")
-    aussen.addWidget(t)
-    hinweis = QLabel("Doppelklick auf ein Laufwerk, um hineinzuschauen.")
-    aussen.addWidget(hinweis)
+    v0.addWidget(t)
+    v0.addWidget(QLabel("Doppelklick auf ein Laufwerk, um hineinzuschauen."))
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
-    aussen.addWidget(scroll)
+    v0.addWidget(scroll)
+    stapel.addWidget(seite0)
+
+    # Ordneransicht (Seite 2): Zurueck fuehrt am Ende immer in den Arbeitsplatz
+    seite1 = QWidget()
+    v1 = QVBoxLayout(seite1)
+    v1.setContentsMargins(0, 0, 0, 0)
+    leiste = QHBoxLayout()
+    zurueck = QPushButton("←  Zurück")
+    hoch = QPushButton("↑  Nach oben")
+    pfadtext = QLabel("")
+    pfadtext.setStyleSheet("font-weight:bold")
+    leiste.addWidget(zurueck)
+    leiste.addWidget(hoch)
+    leiste.addWidget(pfadtext, 1)
+    v1.addLayout(leiste)
+    modell = QFileSystemModel()
+    modell.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.AllDirs)
+    ansicht = QTreeView()
+    ansicht.setModel(modell)
+    ansicht.setRootIsDecorated(False)
+    ansicht.setSortingEnabled(True)
+    ansicht.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+    ansicht.setColumnWidth(0, 380)
+    ansicht.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    v1.addWidget(ansicht)
+    stapel.addWidget(seite1)
+    nav = {"verlauf": [], "wurzel": None}
+
+    def gehe(pfad, merken=True):
+        if merken:
+            nav["verlauf"].append(pfad)
+        ansicht.setRootIndex(modell.setRootPath(pfad))
+        pfadtext.setText(pfad)
+        stapel.setCurrentIndex(1)
+
+    def ordner_starten(pfad):
+        nav["verlauf"] = []
+        nav["wurzel"] = pfad
+        gehe(pfad)
+
+    def zurueck_klick():
+        if len(nav["verlauf"]) > 1:
+            nav["verlauf"].pop()
+            gehe(nav["verlauf"][-1], merken=False)
+        else:
+            stand["schluessel"] = None
+            neu_zeichnen()
+            stapel.setCurrentIndex(0)
+
+    def hoch_klick():
+        akt = nav["verlauf"][-1] if nav["verlauf"] else None
+        if not akt or os.path.normpath(akt) == os.path.normpath(nav["wurzel"] or "/"):
+            zurueck_klick()
+        else:
+            gehe(os.path.dirname(os.path.normpath(akt)))
+
+    def doppelklick(index):
+        pfad = modell.filePath(index)
+        if os.path.isdir(pfad):
+            gehe(pfad)
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(pfad))
+
+    def ordner_menue(punkt):
+        index = ansicht.indexAt(punkt)
+        akt = nav["verlauf"][-1] if nav["verlauf"] else None
+        pfad = modell.filePath(index) if index.isValid() else akt
+        m = QMenu(win)
+        a1 = m.addAction("Öffnen") if index.isValid() else None
+        a2 = m.addAction("Im Dateimanager öffnen (kopieren, löschen, umbenennen …)")
+        wahl = m.exec(ansicht.viewport().mapToGlobal(punkt))
+        if a1 is not None and wahl is a1:
+            doppelklick(index)
+        elif wahl is a2 and pfad:
+            subprocess.Popen(["dolphin", "--new-window", pfad if os.path.isdir(pfad) else os.path.dirname(pfad)])
+
+    zurueck.clicked.connect(zurueck_klick)
+    hoch.clicked.connect(hoch_klick)
+    ansicht.doubleClicked.connect(doppelklick)
+    ansicht.customContextMenuRequested.connect(ordner_menue)
     stand = {"schluessel": None}
 
     class Zeile(QFrame):
@@ -191,7 +287,9 @@ def fenster():
             h.addLayout(v, 1)
 
         def mouseDoubleClickEvent(self, e):
-            oeffnen(self.l["pfad"], self.l["mount"])
+            ort = einhaengen(self.l["pfad"], self.l["mount"])
+            if ort:
+                ordner_starten(ort)
 
         def contextMenuEvent(self, e):
             m = QMenu(self)
@@ -201,7 +299,7 @@ def fenster():
             a_eig = m.addAction("Eigenschaften")
             wahl = m.exec(e.globalPos())
             if wahl is a_oeffnen:
-                oeffnen(self.l["pfad"], self.l["mount"])
+                self.mouseDoubleClickEvent(None)
             elif a_weg is not None and wahl is a_weg:
                 entfernen(self.l)
             elif wahl is a_format:
@@ -230,6 +328,8 @@ def fenster():
         scroll.setWidget(inhalt)
 
     neu_zeichnen()
+    if startpfad:
+        ordner_starten(startpfad)
     zeit = QTimer()
     zeit.timeout.connect(neu_zeichnen)
     zeit.start(3000)
@@ -242,5 +342,7 @@ if __name__ == "__main__":
         selftest()
     elif "--wache" in sys.argv:
         wache()
+    elif "--pfad" in sys.argv:
+        fenster(sys.argv[sys.argv.index("--pfad") + 1])
     else:
         fenster()
