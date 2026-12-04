@@ -824,9 +824,10 @@ PLATZPATCH
   python3 - <<'FERTIGPATCH'
 import os, re
 VARIANTEN = [
-    "<h1>Fertig!</h1>Starten Sie jetzt neu und entfernen Sie den USB-Stick, wenn Sie dazu aufgefordert werden.",
-    "<h1>Fertig!</h1>Jetzt neu starten und den USB-Stick entfernen, wenn Sie dazu aufgefordert werden.",
-    "<h1>Fertig!</h1>USB-Stick entfernen, wenn gefragt.",
+    "<h1>Fertig!</h1><h1>Starten Sie jetzt neu und entfernen Sie den USB-Stick, wenn Sie dazu aufgefordert werden.</h1>",
+    "<h1>Fertig!</h1><h1>Neu starten und USB-Stick entfernen, wenn Sie dazu aufgefordert werden.</h1>",
+    "<h1>Fertig!<br/>USB-Stick entfernen, wenn Sie dazu aufgefordert werden.</h1>",
+    "<h1>Fertig! USB-Stick entfernen, wenn gefragt.</h1>",
 ]
 muster = re.compile(rb"<h1>All done\.</h1>[^\0]*")
 n = 0
