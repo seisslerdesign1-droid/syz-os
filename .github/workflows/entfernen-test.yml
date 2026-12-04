@@ -1,0 +1,65 @@
+name: SyZOS-entfernen pruefen
+on:
+  workflow_dispatch:
+  push:
+    paths: [syz-entfernen.py, mbr/**, .github/workflows/entfernen-test.yml]
+jobs:
+  startcode:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Startcode in Test-VM starten (muss die aktive Partition booten)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nasm qemu-system-x86
+          cd mbr
+          nasm -f bin aktiv.asm -o aktiv.bin
+          test "$(stat -c %s aktiv.bin)" = 440
+          HEX=$(xxd -p aktiv.bin | tr -d '\n')
+          grep -q "$HEX" ../syz-entfernen.py || { echo "Startcode in syz-entfernen.py weicht vom Quelltext ab"; exit 1; }
+          nasm -f bin testpbr.asm -o testpbr.bin
+          python3 baue-testplatte.py "$HEX" testpbr.bin platte.img
+          timeout 20 qemu-system-x86_64 -drive file=platte.img,format=raw -display none -serial file:seriell.txt -no-reboot || true
+          cat seriell.txt
+          grep -q "WINDOWS-OK" seriell.txt
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Virtuelle MBR-Platte mit Windows- und Linux-Partition anlegen, dann SyZOS-entfernen daran ausfuehren
+        shell: pwsh
+        run: |
+          $d = @"
+          create vdisk file=C:\test.vhd maximum=700 type=fixed
+          select vdisk file=C:\test.vhd
+          attach vdisk
+          convert mbr
+          create partition primary size=200
+          format fs=ntfs quick label=WINTEST
+          assign letter=W
+          active
+          create partition primary size=200
+          set id=83 override
+          "@
+          $d | Out-File -Encoding ascii C:\a.txt
+          diskpart /s C:\a.txt
+          $disk = (Get-Partition -DriveLetter W).DiskNumber
+          "Platte $disk"
+          Get-Partition -DiskNumber $disk | Format-Table PartitionNumber,Size,MbrType,IsActive
+          $vorher = (Get-Partition -DriveLetter W).Size
+          python syz-entfernen.py --selftest
+          python syz-entfernen.py --test-platte $disk --test-laufwerk W | Tee-Object -Variable erg
+          Get-Partition -DiskNumber $disk | Format-Table PartitionNumber,Size,MbrType,IsActive
+          $nachher = (Get-Partition -DriveLetter W).Size
+          if ($nachher -le $vorher) { throw "Windows-Partition wurde nicht groesser ($vorher -> $nachher)" }
+          if ((Get-Partition -DiskNumber $disk).Count -ne 1) { throw "Linux-Partition ist noch da" }
+          # Startcode in der ersten Sektor pruefen und Partitionstabelle muss unveraendert gueltig sein
+          python -c "
+          import sys
+          d=open(r'\\.\PhysicalDrive$disk','rb').read(512)
+          h=open('mbr/aktiv.asm').read()
+          code=d[:440]
+          assert d[510:512]==b'\x55\xaa', 'MBR-Kennung fehlt'
+          assert b'Keine aktive Partition' in code and b'Startfehler' in code, 'Startcode wurde nicht geschrieben'
+          assert d[446]==0x80, 'Windows-Partition nicht aktiv'
+          print('STARTCODE-OK')
+          "

@@ -23,11 +23,38 @@ def human(n):
         n /= 1024.0
 
 
+# MBR-Typen von Linux: 0x83 Dateisystem, 0x82 Swap, 0x8E LVM
+MBR_LINUX = {0x83, 0x82, 0x8E}
+
+
 def linux_partitionen(partitionen, platten):
-    """Nur Linux-Partitionen auf festen Platten (keine USB-Sticks). Eingabe: Listen aus PowerShell (JSON)."""
+    """Nur Linux-Partitionen auf festen Platten (keine USB-Sticks), auf GPT- und MBR-Platten. Eingabe: Listen aus PowerShell (JSON)."""
     usb = {d["Number"] for d in platten if str(d.get("BusType", "")).lower() == "usb"}
-    return [p for p in partitionen
-            if str(p.get("GptType", "")).strip("{}").upper() in LINUX_TYPEN and p["DiskNumber"] not in usb]
+    ergebnis = []
+    for p in partitionen:
+        if p["DiskNumber"] in usb:
+            continue
+        gpt = str(p.get("GptType") or "").strip("{}").upper()
+        mbr = p.get("MbrType")
+        if gpt in LINUX_TYPEN or (not gpt and isinstance(mbr, int) and mbr in MBR_LINUX):
+            ergebnis.append(p)
+    return ergebnis
+
+
+def ist_mbr(platten, nummer):
+    return any(d["Number"] == nummer and str(d.get("PartitionStyle", "")).upper() == "MBR" for d in platten)
+
+
+def boot_partition(partitionen, platte):
+    """Partition mit dem Windows-Startmanager (Systempartition), sonst die Windows-Partition selbst."""
+    eigene = [p for p in partitionen if p["DiskNumber"] == platte]
+    for p in eigene:
+        if p.get("IsSystem"):
+            return p
+    for p in eigene:
+        if p.get("IsBoot"):
+            return p
+    return None
 
 
 def eigene_starteintraege(bcd_text):
@@ -61,33 +88,85 @@ def ps_json(befehl):
     return data if isinstance(data, list) else [data]
 
 
+# Minimaler MBR-Startcode (440 Byte), startet die aktive Partition; Quelltext: mbr/aktiv.asm
+MBR_CODE_HEX = "fa31c08ed0bc007c8ec08ed8fbbe007cbf0006b90001fcf3a5ea1e06000088167106bebe07b90400803c80740a83c610e2f6be8206eb29668b440866a37a068a167106be7206b442cd137211813efe7d55aa75098a167106ea007c0000be9906ac84c07409b40ebb0700cd10ebf2f4ebfd0010000100007c000000000000000000004b65696e6520616b7469766520506172746974696f6e0053746172746665686c6572000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+SCHREIBEN_PS = r"""
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class Roh {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateFile(string n, uint a, uint s, IntPtr sa, uint c, uint f, IntPtr t);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool ReadFile(SafeFileHandle h, byte[] b, uint n, out uint r, IntPtr o);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool WriteFile(SafeFileHandle h, byte[] b, uint n, out uint w, IntPtr o);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetFilePointerEx(SafeFileHandle h, long d, IntPtr np, uint m);
+  public static string Mbr(int platte, byte[] code, int sektor) {
+    var h = CreateFile("\\\\.\\PhysicalDrive" + platte, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h.IsInvalid) return "OEFFNEN-FEHLER " + Marshal.GetLastWin32Error();
+    var b = new byte[sektor]; uint r;
+    if (!ReadFile(h, b, (uint)sektor, out r, IntPtr.Zero) || r != sektor) return "LESEN-FEHLER";
+    if (b[510] != 0x55 || b[511] != 0xAA) return "KEINE-MBR-PLATTE";
+    Array.Copy(code, 0, b, 0, code.Length);
+    SetFilePointerEx(h, 0, IntPtr.Zero, 0);
+    uint w;
+    if (!WriteFile(h, b, (uint)sektor, out w, IntPtr.Zero) || w != sektor) return "SCHREIBEN-FEHLER " + Marshal.GetLastWin32Error();
+    h.Close(); return "OK";
+  }
+}
+'@
+"""
+
+
+def mbr_schreiben(platte, sektorgroesse=512):
+    """Windows-gerechten Startcode in den Startbereich der Platte schreiben (Partitionstabelle bleibt unveraendert)."""
+    code = ",".join(str(int(MBR_CODE_HEX[i:i + 2], 16)) for i in range(0, len(MBR_CODE_HEX), 2))
+    c, out = ps(SCHREIBEN_PS + "\n[Roh]::Mbr(%d, [byte[]](%s), %d)" % (platte, code, sektorgroesse))
+    return out.strip().splitlines()[-1] if out.strip() else "KEINE-ANTWORT"
+
+
 def lesen():
-    platten = ps_json("Get-Disk | Select-Object Number,BusType,Size")
-    parts = ps_json("Get-Partition | Select-Object DiskNumber,PartitionNumber,Size,Offset,DriveLetter,@{n='GptType';e={$_.GptType}}")
+    platten = ps_json("Get-Disk | Select-Object Number,BusType,Size,PartitionStyle,LogicalSectorSize")
+    parts = ps_json("Get-Partition | Select-Object DiskNumber,PartitionNumber,Size,Offset,DriveLetter,GptType,MbrType,IsActive,IsSystem,IsBoot")
     return platten, parts
 
 
-def entfernen(weg, log):
-    """Loescht die Partitionen und Starteintraege und vergroessert C:. Gibt eine Meldung zurueck."""
-    code, bcd = ps("bcdedit /enum firmware")
-    for kennung in eigene_starteintraege(bcd):
-        ps("bcdedit /delete %s" % kennung)
-        log("Starteintrag entfernt: " + kennung)
-    ps('bcdedit /set "{fwbootmgr}" displayorder "{bootmgr}" /addfirst')
-    # Reste auf der EFI-Partition entfernen
-    ps("$l=(68..90|%{[char]$_}|?{-not (Test-Path ($_+':\\'))})[0]; mountvol ($l+':') /S; "
-       "Remove-Item -Recurse -Force ($l+':\\EFI\\debian'),($l+':\\EFI\\syz') -ErrorAction SilentlyContinue; mountvol ($l+':') /D")
+def entfernen(weg, log, parts=None, platten=None, laufwerk="C", nur_platte=None):
+    """Stellt den Start auf Windows, loescht die Partitionen und vergroessert das Laufwerk. Gibt eine Meldung zurueck.
+    Reihenfolge mit Absicht: erst Windows-Start sicherstellen, dann loeschen (so bleibt der PC auch bei einem Abbruch startbar)."""
+    plat = nur_platte if nur_platte is not None else weg[0]["DiskNumber"]
+    mbr = ist_mbr(platten or [], plat)
+    if mbr:
+        bp = boot_partition(parts or [], plat)
+        if not bp and nur_platte is not None:
+            bp = next((p for p in (parts or []) if p["DiskNumber"] == plat and str(p.get("DriveLetter") or "") == laufwerk), None)
+        if not bp:
+            return "Die Windows-Startpartition wurde nicht gefunden. Es wurde nichts verändert."
+        code, out = ps("Set-Partition -DiskNumber %d -PartitionNumber %d -IsActive $true" % (plat, bp["PartitionNumber"]))
+        if code != 0:
+            return "Die Windows-Partition ließ sich nicht als Startpartition markieren. Es wurde nichts verändert. " + out.strip()[:200]
+        sek = next((d.get("LogicalSectorSize") or 512 for d in platten if d["Number"] == plat), 512)
+        erg = mbr_schreiben(plat, int(sek))
+        if erg != "OK":
+            return "Der Windows-Startcode konnte nicht geschrieben werden (%s). Es wurde nichts verändert." % erg
+        log("Windows-Start wiederhergestellt")
+    elif nur_platte is None:
+        code, bcd = ps("bcdedit /enum firmware")
+        for kennung in eigene_starteintraege(bcd):
+            ps("bcdedit /delete %s" % kennung)
+            log("Starteintrag entfernt: " + kennung)
+        ps('bcdedit /set "{fwbootmgr}" displayorder "{bootmgr}" /addfirst')
+        ps("$l=(68..90|%{[char]$_}|?{-not (Test-Path ($_+':\\'))})[0]; mountvol ($l+':') /S; "
+           "Remove-Item -Recurse -Force ($l+':\\EFI\\debian'),($l+':\\EFI\\syz') -ErrorAction SilentlyContinue; mountvol ($l+':') /D")
     for p in weg:
         code, out = ps("Remove-Partition -DiskNumber %d -PartitionNumber %d -Confirm:$false" % (p["DiskNumber"], p["PartitionNumber"]))
         if code != 0:
             return "Eine Partition liess sich nicht löschen: " + out.strip()[:300]
         log("Partition gelöscht: %d.%d (%s)" % (p["DiskNumber"], p["PartitionNumber"], human(p["Size"])))
-    code, out = ps("$m=Get-PartitionSupportedSize -DriveLetter C; $c=(Get-Partition -DriveLetter C).Size; "
-                   "if ($m.SizeMax -gt $c + 64MB) { Resize-Partition -DriveLetter C -Size $m.SizeMax; 'VERGROESSERT' } else { 'KEIN-PLATZ' }")
+    code, out = ps("$m=Get-PartitionSupportedSize -DriveLetter %s; $c=(Get-Partition -DriveLetter %s).Size; "
+                   "if ($m.SizeMax -gt $c + 64MB) { Resize-Partition -DriveLetter %s -Size $m.SizeMax; 'VERGROESSERT' } else { 'KEIN-PLATZ' }" % (laufwerk, laufwerk, laufwerk))
     if "VERGROESSERT" in out:
-        return "SyZ OS ist entfernt und C: ist jetzt größer. Der PC startet ab jetzt nur noch Windows."
-    return ("SyZ OS ist entfernt und der PC startet nur noch Windows. Der frei gewordene Platz liegt aber nicht direkt hinter C: "
-            "(z. B. wegen einer Wiederherstellungspartition) und wurde deshalb nicht automatisch zugeordnet.")
+        return "SyZ OS ist entfernt und %s: ist jetzt größer. Der PC startet ab jetzt nur noch Windows." % laufwerk
+    return ("SyZ OS ist entfernt und der PC startet nur noch Windows. Der frei gewordene Platz liegt aber nicht direkt hinter %s: "
+            "(z. B. wegen einer Wiederherstellungspartition) und wurde deshalb nicht automatisch zugeordnet." % laufwerk)
 
 
 def ist_admin():
@@ -128,7 +207,7 @@ def gui():
         knopf.config(state="disabled")
         box.config(state="normal")
         box.delete("1.0", "end")
-        meldung = entfernen(weg, lambda t: (box.insert("end", t + "\n"), root.update()))
+        meldung = entfernen(weg, lambda t: (box.insert("end", t + "\n"), root.update()), parts, platten)
         box.insert("end", "\n" + meldung)
         box.config(state="disabled")
     knopf = tk.Button(root, text="SyZ OS jetzt entfernen", command=los, font=("Segoe UI", 11, "bold"))
@@ -152,5 +231,17 @@ def selftest():
     return 0
 
 
+def testlauf(platte, laufwerk):
+    """Nur fuer den Windows-Test im CI: arbeitet ausschliesslich an der angegebenen (virtuellen) Platte."""
+    platten, parts = lesen()
+    weg = [p for p in linux_partitionen(parts, platten) if p["DiskNumber"] == platte]
+    print("ZU LOESCHEN:", [(p["PartitionNumber"], p["Size"]) for p in weg])
+    print("ERGEBNIS:", entfernen(weg, print, parts, platten, laufwerk, platte))
+    return 0
+
+
 if __name__ == "__main__":
+    if "--test-platte" in sys.argv:
+        i = sys.argv.index("--test-platte")
+        sys.exit(testlauf(int(sys.argv[i + 1]), sys.argv[i + 3]))
     sys.exit(selftest() if "--selftest" in sys.argv else (gui() or 0))
