@@ -1201,9 +1201,19 @@ systemctl enable syz-bootmenu.service
 # Beim Herunterfahren/Neustart vom Stick: Meldung, dass der USB-Stick entfernt werden soll (nur im Live-System)
 cat > /usr/local/sbin/syz-stickhinweis <<'SHEOF'
 #!/bin/sh
-(plymouth --ping && plymouth display-message --text="USB-Stick jetzt entfernen" && plymouth quit) >/dev/null 2>&1
-chvt 1 >/dev/null 2>&1
-printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > /dev/tty1 2>/dev/null
+# Logo bleibt stehen, der Text kommt darunter (Meldung im Startbildschirm). Ohne Startbildschirm: Text auf der Konsole.
+N=0
+while [ $N -lt 20 ]; do
+  plymouth --ping >/dev/null 2>&1 && break
+  sleep 0.5
+  N=$((N+1))
+done
+if plymouth --ping >/dev/null 2>&1; then
+  plymouth display-message --text="USB-Stick jetzt entfernen" >/dev/null 2>&1
+else
+  chvt 1 >/dev/null 2>&1
+  printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > /dev/tty1 2>/dev/null
+fi
 sleep 8
 exit 0
 SHEOF
