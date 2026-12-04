@@ -180,6 +180,23 @@ install -m 755 "$SRC/syz-epic.py" $INC/usr/local/sbin/syz-epic
 install -m 755 "$SRC/syz-windows.py" $INC/usr/local/bin/syz-windows
 install -m 755 "$SRC/syz-deinstall.py" $INC/usr/local/bin/syz-deinstall
 install -m 755 "$SRC/syz-bootmenu.py" $INC/usr/local/sbin/syz-bootmenu
+# Rechtsklick im Explorer: "ZIP-Datei erstellen" (statt "Komprimieren")
+install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
+python3 -B "$SRC/syz-zip.py" --selftest
+mkdir -p $INC/usr/share/kio/servicemenus
+cat > $INC/usr/share/kio/servicemenus/syz-zip.desktop <<'ZIPEOF'
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+Actions=syzzip;
+X-KDE-Priority=TopLevel
+X-KDE-StartupNotify=false
+
+[Desktop Action syzzip]
+Name=ZIP-Datei erstellen
+Icon=application-x-zip
+Exec=/usr/local/bin/syz-zip %F
+ZIPEOF
 python3 "$SRC/syz-bootmenu.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=SyZ Deinstallieren\nExec=sh -c "sleep 20; /usr/local/bin/syz-deinstall --scan"\nNoDisplay=true\n' > $INC/etc/xdg/autostart/syz-deinstall.desktop
 # SyZ Update: Fenster, Menueeintrag, Symbol auf dem Desktop, im Hintergrund Pruefung auf Neues

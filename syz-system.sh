@@ -282,6 +282,8 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
   sed -i '/^NoDisplay=/d' "$f"
   sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
 done
+# Rechtsklick: das englisch-technische "Komprimieren" von Ark entfaellt, dafuer gibt es "ZIP-Datei erstellen" (syz-zip)
+find /usr/lib -name 'compressfileitemaction.so' -print -delete
 # Menuekategorie "Dienstprogramme" heisst bei Windows "Zubehoer"
 for f in /usr/share/desktop-directories/*utilities*.directory /usr/share/desktop-directories/*Utility*.directory; do
   [ -f "$f" ] || continue
