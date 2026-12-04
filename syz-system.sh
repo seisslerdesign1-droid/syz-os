@@ -885,6 +885,8 @@ PLATZPATCH
   done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
 ) || true
+# Diagnose: woher kommt die Meldung "Neues Geraet erkannt ... wird eingerichtet"?
+echo "MELDUNG-NEUES-GERAET:"; grep -rl --include=*.mo -e "eingerichtet" /usr/share/locale/de/LC_MESSAGES 2>/dev/null | head -20; grep -rl "wird eingerichtet" /usr/share/knotifications6 /usr/share/knotifications5 2>/dev/null | head
 # Ueberall "Desktop" statt "Arbeitsflaeche" (Uebersetzungsdateien und Menueeintraege)
 (
   set +e

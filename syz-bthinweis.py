@@ -27,6 +27,20 @@ def gekoppelt():
     return {z.split()[1] for z in out.splitlines() if z.startswith("Device ") and len(z.split()) > 1}
 
 
+def verbunden():
+    """Adresse -> Name aller gerade verbundenen Geraete."""
+    try:
+        out = subprocess.run(["bluetoothctl", "devices", "Connected"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    erg = {}
+    for z in out.splitlines():
+        teile = z.split(" ", 2)
+        if len(teile) >= 2 and teile[0] == "Device":
+            erg[teile[1]] = teile[2].strip() if len(teile) > 2 else teile[1]
+    return erg
+
+
 def neue(bekannt, jetzt):
     return sorted(jetzt - bekannt)
 
@@ -35,6 +49,7 @@ def selftest():
     assert neue({"hci0"}, {"hci0", "hci1"}) == ["hci1"]
     assert neue({"hci0"}, {"hci0"}) == []
     assert neue({"A"}, {"A", "B"}) == ["B"]
+    assert neue(set(), {"X"}) == ["X"]
     assert "USB 2" in TEXT and "Verlängerungskabel" in TEXT
     print("BTHINWEIS-OK")
 
@@ -42,6 +57,7 @@ def selftest():
 def main():
     bekannt = usb_adapter()
     gek = gekoppelt()
+    verb = verbunden()
     while True:
         time.sleep(3)
         jetzt = usb_adapter()
@@ -54,6 +70,12 @@ def main():
             subprocess.Popen(["dolphin", "--new-window", "bluetooth:/"])   # nach dem Koppeln gleich das Geraetefenster zeigen
         if neu is not None:
             gek = neu
+        v = verbunden()
+        if v is not None and verb is not None:
+            for adr in neue(set(verb), set(v)):
+                subprocess.Popen(["kdialog", "--title", "Bluetooth", "--passivepopup", "Verbunden: %s" % v[adr], "6"])
+        if v is not None:
+            verb = v
 
 
 if __name__ == "__main__":
