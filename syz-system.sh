@@ -1201,7 +1201,7 @@ systemctl enable syz-bootmenu.service
 # Beim Herunterfahren/Neustart vom Stick: Meldung, dass der USB-Stick entfernt werden soll (nur im Live-System)
 cat > /usr/local/sbin/syz-stickhinweis <<'SHEOF'
 #!/bin/sh
-(plymouth --ping && plymouth quit) >/dev/null 2>&1
+(plymouth --ping && plymouth display-message --text="USB-Stick jetzt entfernen" && plymouth quit) >/dev/null 2>&1
 chvt 1 >/dev/null 2>&1
 printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > /dev/tty1 2>/dev/null
 sleep 8
@@ -1223,6 +1223,19 @@ TimeoutStopSec=30
 WantedBy=multi-user.target
 SHSVC
 systemctl enable syz-stickhinweis.service
+# Ganz am Ende des Herunterfahrens (nach allen Diensten, wenn der Bildschirm sonst nur das Logo zeigt): gleiche Meldung noch einmal
+mkdir -p /usr/lib/systemd/system-shutdown
+cat > /usr/lib/systemd/system-shutdown/syz-stick.shutdown <<'SDEOF'
+#!/bin/sh
+grep -q boot=live /proc/cmdline 2>/dev/null || exit 0
+case "$1" in reboot|poweroff|halt|kexec) ;; *) exit 0 ;; esac
+for T in /dev/tty1 /dev/console; do
+  printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > $T 2>/dev/null
+done
+sleep 6
+exit 0
+SDEOF
+chmod 755 /usr/lib/systemd/system-shutdown/syz-stick.shutdown
 # Sprache: Programme starten in der Sprache, in der das System installiert wurde (Systemsprache aus /etc/default/locale)
 cat > /usr/local/sbin/syz-sprache <<'SPRACHE'
 #!/bin/sh
