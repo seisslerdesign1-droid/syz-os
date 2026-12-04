@@ -44,13 +44,14 @@ def laufwerke(daten=None):
             if mount in ("[SWAP]",):
                 return
             name = dev.get("label") or ""
-            if mount in ("/", "/run/live/medium", "/run/live/medium/") or (mount or "").startswith("/run/live"):
-                if mount == "/":
-                    name = name or "SyZ OS"
-                else:
-                    name = "SyZ OS Stick"
-            if not name:
-                name = "USB-Stick" if extern else "Festplatte"
+            if mount == "/":
+                name = "C:"
+            elif (mount or "").startswith("/run/live"):
+                name = "SyZ OS Stick"
+            elif extern:
+                name = "USB-Stick " + name if name else "USB-Stick"
+            elif not name:
+                name = "Festplatte"
             ergebnis.append({"platte": wurzel["path"], "pfad": dev["path"], "name": name, "groesse": int(dev.get("size") or 0), "mount": mount,
                              "extern": extern, "fs": fs})
         for kind in dev.get("children") or []:
@@ -146,7 +147,7 @@ def selftest():
             {"name": "sdb1", "path": "/dev/sdb1", "type": "part", "size": 16000000000, "fstype": "exfat", "label": "STICK"}]},
         {"name": "loop0", "path": "/dev/loop0", "type": "loop", "size": 1, "fstype": "squashfs"}]}
     l = laufwerke(beispiel)
-    assert [x["name"] for x in l] == ["Windows", "SyZ OS", "STICK"], l
+    assert [x["name"] for x in l] == ["Windows", "C:", "USB-Stick STICK"], l
     assert [x["extern"] for x in l] == [False, False, True]
     assert groesse(400000000000) == "400,0 GB" and groesse(16000000000) == "16,0 GB"
     print("ARBEITSPLATZ-OK")

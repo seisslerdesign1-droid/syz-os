@@ -876,6 +876,13 @@ PLATZPATCH
       if grep -q 'msgid "Desktop"' /tmp/syz-t.po && msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null && ! cmp -s /tmp/syz-t.mo "$mo"; then cp /tmp/syz-t.mo "$mo"; echo "DESKTOP-NAME GEPATCHT: $mo"; fi
     fi
   done
+  # Das Hauptlaufwerk heisst "C:" statt "Root"
+  for mo in $(ls /usr/share/locale/de/LC_MESSAGES/kio*.mo /usr/share/locale/de/LC_MESSAGES/dolphin*.mo /usr/share/locale/de/LC_MESSAGES/solid*.mo /usr/share/locale/de/LC_MESSAGES/libkonq*.mo 2>/dev/null); do
+    if msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null; then
+      perl -0pi -e 's/(msgid "Root"\nmsgstr )"[^"\n]*"/$1"C:"/g' /tmp/syz-t.po
+      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null && ! cmp -s /tmp/syz-t.mo "$mo"; then cp /tmp/syz-t.mo "$mo"; echo "ROOT-NAME GEPATCHT: $mo"; fi
+    fi
+  done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
 ) || true
 # Ueberall "Desktop" statt "Arbeitsflaeche" (Uebersetzungsdateien und Menueeintraege)
