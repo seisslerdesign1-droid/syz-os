@@ -361,7 +361,7 @@ def install(uefi, password):
         check("Installer: erster Bildschirm weist auf Windows-SyZOS-Transfer hin", hinweis and vm.see("Transfer", timeout=5))
         if hinweis:
             vm.photo("installer-hinweis")
-            vm.click("Weiter zur Installation", which=0)
+            vm.click("Weiter zur Installation", which=-1)
         if not vm.see("Willkommen", timeout=90):
             vm.photo("kein-installationsfenster")
             raise Abort("Das Installationsprogramm erscheint nicht.")
