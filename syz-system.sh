@@ -250,7 +250,6 @@ ren() {
   sed -i "/^\[Desktop Entry\]/a Name=$2\nGenericName=$3\nKeywords=$4" "$f"
   echo "UMBENANNT: $1 -> $2"
 }
-ren org.kde.okular.desktop "PDF-Anzeige" "Dokumente ansehen" "pdf;dokument;lesen;"
 ren org.kde.gwenview.desktop "Bilderanzeige" "Bilder ansehen" "bilder;fotos;bild;foto;"
 ren org.kde.spectacle.desktop "Screenshot" "Bildschirmfoto" "screenshot;bildschirmfoto;ausschneiden;"
 ren org.kde.kcalc.desktop "Rechner" "Taschenrechner" "rechner;taschenrechner;"
@@ -265,7 +264,8 @@ ren system-config-printer.desktop "Drucker" "Drucker einrichten" "drucker;drucke
 ren libreoffice-writer.desktop 'Textverarbeitung ("Word")' "Texte schreiben" "word;text;brief;dokument;docx;"
 ren libreoffice-calc.desktop 'Tabellen ("Excel")' "Tabellen berechnen" "excel;tabelle;xlsx;"
 ren libreoffice-impress.desktop 'Präsentationen ("PowerPoint")' "Folien erstellen" "powerpoint;praesentation;folien;pptx;"
-ren libreoffice-startcenter.desktop "Büro-Programme" "Texte, Tabellen, Folien" "office;buero;"
+ren libreoffice-draw.desktop 'Zeichnungen ("Visio")' "Zeichnungen und Diagramme" "visio;zeichnung;diagramm;flussdiagramm;"
+ren libreoffice-math.desktop 'Formeln ("Formeleditor")' "Mathematische Formeln schreiben" "formel;formeleditor;mathe;"
 ren net.lutris.Lutris.desktop "Windows-Spiele" "Windows-Spiele verwalten" "spiele;windows;"
 ren lutris.desktop "Windows-Spiele" "Windows-Spiele verwalten" "spiele;windows;"
 # Alles ausblenden, was man nicht von Hand aufrufen muss oder was von selbst laeuft
@@ -274,6 +274,7 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
          /usr/share/applications/org.kde.kwalletmanager*.desktop /usr/share/applications/org.freedesktop.systemd1*.desktop \
          /usr/share/applications/nm-connection-editor.desktop /usr/share/applications/org.kde.plasma.fallback-session*.desktop \
          /usr/share/applications/cups.desktop /usr/share/applications/hplip*.desktop /usr/share/applications/org.kde.print-queue.desktop \
+         /usr/share/applications/libreoffice-startcenter.desktop /usr/share/applications/org.kde.okular.desktop \
          /usr/share/applications/org.kde.kfind.desktop /usr/share/applications/org.kde.drkonqi*.desktop /usr/share/applications/org.kde.keditfiletype.desktop; do
   [ -f "$f" ] || continue
   grep -q '^NoDisplay=true' "$f" || sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
