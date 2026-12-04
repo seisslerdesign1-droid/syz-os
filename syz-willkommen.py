@@ -416,7 +416,7 @@ def gui():
             """Das WLAN-Fenster, wie bei Klick auf das WLAN-Symbol in der Taskleiste (gleiches Programm in eigenem Fenster)."""
             for cmd in (["plasmawindowed", "org.kde.plasma.networkmanagement"], ["kcmshell6", "kcm_networkmanagement"]):
                 if shutil.which(cmd[0]):
-                    subprocess.Popen(cmd)
+                    self.wlan_proc = subprocess.Popen(cmd)
                     return
             self.net_status.setText("Klicken Sie unten rechts in der Taskleiste auf das WLAN-Symbol.")
 
@@ -426,6 +426,9 @@ def gui():
             if online():
                 self.net_timer.stop()
                 self.net_status.setText("✓ Verbunden")
+                proc = getattr(self, "wlan_proc", None)
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
                 QTimer.singleShot(1200, self.go_next)
 
         # Ablauf ------------------------------------------------------
