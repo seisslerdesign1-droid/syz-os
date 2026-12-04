@@ -283,6 +283,12 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
 done
 # Rechtsklick: das englisch-technische "Komprimieren" von Ark entfaellt, dafuer gibt es "ZIP-Datei erstellen" (syz-zip)
 find /usr/lib -name 'compressfileitemaction.so' -print -delete
+# Rechtsklick-Menue aufraeumen: Zusatzmodule fuer Teilen, Stichwoerter, Aktivitaeten, "In neuen Ordner verschieben"
+echo "KFILEITEMACTIONS VORHER:"; find /usr/lib /usr/share/kio/servicemenus /usr/share/kservices5 -ipath '*fileitemaction*' -o -ipath '*servicemenus*' 2>/dev/null | sort | sed 's/^/  /'
+find /usr/lib -ipath '*kfileitemaction*' \( -iname '*tags*' -o -iname '*share*' -o -iname '*activit*' -o -iname '*newfolder*' -o -iname '*movetonew*' -o -iname '*folderwithselection*' -o -iname '*compress*' -o -iname '*kdeconnect*' \) -print -delete
+find /usr/share/kio/servicemenus /usr/share/kservices5/ServiceMenus -iname '*ark*' -o -iname '*compress*' -o -iname '*extract*' 2>/dev/null | grep -v syz | while read f; do echo "SERVICEMENU ENTFERNT: $f"; rm -f "$f"; done
+# Eigene Eintraege im Dateimanager-Menue ausblenden: Adresse kopieren, Hier duplizieren, Terminal hier oeffnen
+mkdir -p /etc/skel/.config; printf '[ContextMenu]\nShowCopyLocation=false\nShowDuplicateHere=false\nShowOpenTerminal=false\n' > /etc/skel/.config/dolphinrc
 # Menuekategorie "Dienstprogramme" heisst bei Windows "Zubehoer"
 for f in /usr/share/desktop-directories/*utilities*.directory /usr/share/desktop-directories/*Utility*.directory; do
   [ -f "$f" ] || continue
