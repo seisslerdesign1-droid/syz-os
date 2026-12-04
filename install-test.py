@@ -540,6 +540,8 @@ def installed(disk, uefi, password):
         check("Stick-Hinweis beim Herunterfahren eingerichtet, Wiederherstellungseintraege aus", "enabled" in vm.sh("systemctl is-enabled syz-stickhinweis.service; test -x /usr/local/sbin/syz-stickhinweis && grep -rl DISABLE_RECOVERY /etc/default/grub.d/")[1])
         check("Bluetooth-Hinweis: Programm da", "BTHINWEIS-OK" in vm.sh("python3 /usr/local/bin/syz-bthinweis --selftest")[1])
         check("Strg+Alt wie Alt Gr: keyd und Einstellung da", "[control+alt]" in vm.sh("cat /etc/keyd/default.conf; systemctl is-enabled keyd")[1])
+        check("Austausch: Programm, Dienst und Firewallregel da", "AUSTAUSCH-OK" in vm.sh("python3 /usr/local/bin/syz-austausch --selftest; ls /etc/xdg/autostart/syz-austausch.desktop; grep -c 47475 /etc/ufw/user.rules")[1])
+        check("Ordner Programme gefuellt, C: zeigt nur Benutzer/Programme/Laufwerke", "PROGRAMME-OK" in vm.sh("python3 /usr/local/sbin/syz-programme --selftest; ls /Programme | head -3; grep -c Programme /.directory /Programme/.directory 2>&1; cat /.hidden | head -3")[1])
         check("Arbeitsplatz: Programm und Laufwerkswache da", "ARBEITSPLATZ-OK" in vm.sh("python3 /usr/local/bin/syz-arbeitsplatz --selftest; ls /etc/xdg/autostart/syz-laufwerkswache.desktop")[1])
         check("ZIP-Datei erstellen: Programm und Rechtsklick-Eintrag da", "ZIP-OK" in vm.sh("python3 /usr/local/bin/syz-zip --selftest; grep -l ZIP-Datei /usr/share/kio/servicemenus/syz-zip.desktop")[1])
         check("Kein Entfernen-Eintrag in SyZ OS (das geht nur per Windows-Programm vom Stick)", vm.sh("test ! -e /usr/share/applications/syz-remove-os.desktop && echo ok")[1].strip().endswith("ok"))

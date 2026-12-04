@@ -936,6 +936,139 @@ KEYDEOF
     echo "KEYD FEHLT"
   fi
 ) || true
+# Ordner "Netzwerk" im Dateimanager: nur noch Windows-Freigaben, kein Apple/Bluetooth/MTP
+(
+  set +e
+  python3 - <<'NETZPATCH'
+import glob, os, re
+dateien = sorted(glob.glob("/usr/share/remoteview/*.desktop"))
+print("REMOTEVIEW-VORHER:", [os.path.basename(f) for f in dateien])
+for f in dateien:
+    t = open(f, encoding="utf-8", errors="replace").read()
+    namen = " ".join(re.findall(r"^Name(?:\[[^\]]*\])?=(.*)$", t, re.M)).lower()
+    base = os.path.basename(f).lower()
+    if re.search(r"bluetooth|mtp|apple|afp|airplay|bonjour", base + " " + namen):
+        os.remove(f)
+        print("REMOTEVIEW ENTFERNT:", f)
+    elif re.search(r"smb|samba|windows|freigegeben", base + " " + namen):
+        t = re.sub(r"^Name(\[[^\]]*\])?=.*\n", "", t, flags=re.M)
+        t = t.replace("[Desktop Entry]\n", "[Desktop Entry]\nName=Windows-Freigaben\nName[de]=Windows-Freigaben\n", 1)
+        open(f, "w", encoding="utf-8").write(t)
+        print("REMOTEVIEW UMBENANNT:", f)
+print("REMOTEVIEW-NACHHER:", [os.path.basename(f) for f in sorted(glob.glob("/usr/share/remoteview/*.desktop"))])
+NETZPATCH
+) || true
+# Ordnerstruktur unter C: (Wurzelverzeichnis): sichtbar nur Benutzer, Programme, Laufwerke
+(
+  set +e
+  # Nur Anzeige: die technischen Ordner werden im Dateimanager ausgeblendet (Strg+H zeigt sie wieder)
+  printf '%s\n' bin boot dev etc lib lib32 lib64 libx32 lost+found media mnt opt proc root run sbin srv sys tmp usr var live > /.hidden
+  mkdir -p /Programme
+  chmod 755 /Programme
+  ln -sfn /run/media /Laufwerke
+  mkdir -p /run/media
+  printf '[Desktop Entry]\nName=Benutzer\nName[de]=Benutzer\nIcon=user-home\n' > /home/.directory
+  printf '[Desktop Entry]\nName=Programme\nName[de]=Programme\nIcon=applications-all\n' > /Programme/.directory
+  printf 'd /run/media 0755 root root -\n' > /etc/tmpfiles.d/syz-laufwerke.conf
+  # /Programme wird von einem Dienst mit den Startsymbolen aller sichtbaren Programme gefuellt
+  cat > /usr/local/sbin/syz-programme <<'PROGEOF'
+#!/usr/bin/env python3
+"""Fuellt /Programme mit Startsymbolen aller sichtbaren Programme (wie im Startmenue)."""
+import glob, os, re, shutil, sys
+
+ZIEL = "/Programme"
+QUELLEN = ["/usr/share/applications", "/var/lib/flatpak/exports/share/applications", "/usr/local/share/applications"]
+
+
+def sichtbar(text):
+    kopf = text.split("\n[Desktop Action", 1)[0]
+    if not re.search(r"^Type=Application\s*$", kopf, re.M):
+        return False
+    if re.search(r"^(NoDisplay|Hidden)=true\s*$", kopf, re.M | re.I):
+        return False
+    m = re.search(r"^OnlyShowIn=(.*)$", kopf, re.M)
+    if m and "KDE" not in m.group(1):
+        return False
+    return bool(re.search(r"^Exec=", kopf, re.M)) and bool(re.search(r"^Name(\[de\])?=", kopf, re.M))
+
+
+def name(text):
+    m = re.search(r"^Name\[de\]=(.*)$", text, re.M) or re.search(r"^Name=(.*)$", text, re.M)
+    return re.sub(r"[/\0]", "-", m.group(1).strip()) if m else "Programm"
+
+
+def main():
+    os.makedirs(ZIEL, exist_ok=True)
+    gewuenscht = {}
+    for q in QUELLEN:
+        for f in sorted(glob.glob(q + "/*.desktop")):
+            try:
+                t = open(f, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if sichtbar(t):
+                n = name(t)
+                if n in gewuenscht:
+                    continue
+                gewuenscht[n] = t
+    for alt in os.listdir(ZIEL):
+        if alt.endswith(".desktop") and alt[:-8] not in gewuenscht:
+            os.remove(os.path.join(ZIEL, alt))
+    for n, t in gewuenscht.items():
+        pfad = os.path.join(ZIEL, n + ".desktop")
+        if os.path.exists(pfad) and open(pfad, encoding="utf-8", errors="replace").read() == t:
+            continue
+        open(pfad, "w", encoding="utf-8").write(t)
+        os.chmod(pfad, 0o755)
+    print("PROGRAMME:", len(gewuenscht))
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        assert sichtbar("[Desktop Entry]\nType=Application\nName=Test\nExec=test\n")
+        assert not sichtbar("[Desktop Entry]\nType=Application\nName=Test\nExec=test\nNoDisplay=true\n")
+        assert name("[Desktop Entry]\nName=A\nName[de]=B/C\n") == "B-C"
+        print("PROGRAMME-OK")
+    else:
+        main()
+PROGEOF
+  chmod 755 /usr/local/sbin/syz-programme
+  python3 -B /usr/local/sbin/syz-programme --selftest
+  cat > /etc/systemd/system/syz-programme.service <<'PSVEOF'
+[Unit]
+Description=Ordner Programme aktualisieren
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-programme
+PSVEOF
+  cat > /etc/systemd/system/syz-programme.path <<'PPEOF'
+[Unit]
+Description=Beobachtet die Programmliste
+
+[Path]
+PathChanged=/usr/share/applications
+PathChanged=/var/lib/flatpak/exports/share/applications
+Unit=syz-programme.service
+
+[Install]
+WantedBy=multi-user.target
+PPEOF
+  cat > /etc/systemd/system/syz-programme-start.service <<'PSTEOF'
+[Unit]
+Description=Ordner Programme beim Start fuellen
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-programme
+
+[Install]
+WantedBy=multi-user.target
+PSTEOF
+  systemctl enable syz-programme.path syz-programme-start.service
+  /usr/local/sbin/syz-programme
+) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
 (
   set +e

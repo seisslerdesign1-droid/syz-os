@@ -62,6 +62,15 @@ def laufwerke(daten=None):
     return ergebnis
 
 
+def netzwerk_rechner():
+    """Andere SyZ-OS-Rechner im Netzwerk (vom Austauschdienst gefunden)."""
+    try:
+        liste = json.load(open("/tmp/syz-austausch-%d-rechner.json" % os.getuid()))
+    except (OSError, ValueError):
+        return []
+    return [r for r in liste if time.time() - r.get("zeit", 0) < 15 and r.get("ip")]
+
+
 def belegung(mount):
     if not mount:
         return None
@@ -137,6 +146,25 @@ def wache():
         bekannt &= set(jetzt)  # entfernte Laufwerke vergessen, damit ein erneutes Einstecken wieder öffnet
 
 
+def versteckte_namen(ordner):
+    """Namen aus der Datei .hidden in diesem Ordner (so wie der Dateimanager sie ausblendet)."""
+    try:
+        return {z.strip() for z in open(os.path.join(ordner, ".hidden"), encoding="utf-8", errors="replace") if z.strip()}
+    except OSError:
+        return set()
+
+
+def ordnername(pfad):
+    """Anzeigename aus der Datei .directory des Ordners (zum Beispiel Benutzer statt home)."""
+    try:
+        for z in open(os.path.join(pfad, ".directory"), encoding="utf-8", errors="replace"):
+            if z.startswith("Name[de]=") or z.startswith("Name="):
+                return z.split("=", 1)[1].strip() or None
+    except OSError:
+        pass
+    return None
+
+
 def selftest():
     beispiel = {"blockdevices": [
         {"name": "sda", "path": "/dev/sda", "type": "disk", "size": 500107862016, "hotplug": False, "rm": False, "tran": "sata", "children": [
@@ -150,11 +178,18 @@ def selftest():
     assert [x["name"] for x in l] == ["Windows", "C:", "USB-Stick: STICK"], l
     assert [x["extern"] for x in l] == [False, False, True]
     assert groesse(400000000000) == "400,0 GB" and groesse(16000000000) == "16,0 GB"
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, ".hidden"), "w").write("bin\netc\n")
+        os.makedirs(os.path.join(d, "home"))
+        open(os.path.join(d, "home", ".directory"), "w").write("[Desktop Entry]\nName=Benutzer\n")
+        assert versteckte_namen(d) == {"bin", "etc"}
+        assert ordnername(os.path.join(d, "home")) == "Benutzer" and ordnername(d) is None
     print("ARBEITSPLATZ-OK")
 
 
 def fenster(startpfad=None):
-    from PyQt6.QtCore import QDir, Qt, QTimer, QUrl
+    from PyQt6.QtCore import QDir, QSortFilterProxyModel, Qt, QTimer, QUrl
     from PyQt6.QtGui import QDesktopServices, QFileSystemModel, QIcon
     from PyQt6.QtWidgets import (QApplication, QFrame, QMenu, QPushButton, QStackedWidget, QTreeView, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
@@ -196,8 +231,36 @@ def fenster(startpfad=None):
     v1.addLayout(leiste)
     modell = QFileSystemModel()
     modell.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.AllDirs)
+
+    class Ordnerfilter(QSortFilterProxyModel):
+        """Blendet Eintraege aus, die in der Datei .hidden stehen, und zeigt die Namen aus .directory."""
+        def __init__(self):
+            super().__init__()
+            self.cache = {}
+
+        def versteckt(self, ordner):
+            if ordner not in self.cache:
+                self.cache[ordner] = versteckte_namen(ordner)
+            return self.cache[ordner]
+
+        def filterAcceptsRow(self, zeile, eltern):
+            quelle = self.sourceModel()
+            index = quelle.index(zeile, 0, eltern)
+            pfad = quelle.filePath(index)
+            return os.path.basename(pfad) not in self.versteckt(os.path.dirname(pfad))
+
+        def data(self, index, rolle=Qt.ItemDataRole.DisplayRole):
+            if rolle == Qt.ItemDataRole.DisplayRole and index.column() == 0:
+                pfad = self.sourceModel().filePath(self.mapToSource(index))
+                n = ordnername(pfad)
+                if n:
+                    return n
+            return super().data(index, rolle)
+
+    proxy = Ordnerfilter()
+    proxy.setSourceModel(modell)
     ansicht = QTreeView()
-    ansicht.setModel(modell)
+    ansicht.setModel(proxy)
     ansicht.setRootIsDecorated(False)
     ansicht.setSortingEnabled(True)
     ansicht.sortByColumn(0, Qt.SortOrder.AscendingOrder)
@@ -210,7 +273,8 @@ def fenster(startpfad=None):
     def gehe(pfad, merken=True):
         if merken:
             nav["verlauf"].append(pfad)
-        ansicht.setRootIndex(modell.setRootPath(pfad))
+        proxy.cache.clear()
+        ansicht.setRootIndex(proxy.mapFromSource(modell.setRootPath(pfad)))
         pfadtext.setText(pfad)
         stapel.setCurrentIndex(1)
 
@@ -236,7 +300,7 @@ def fenster(startpfad=None):
             gehe(os.path.dirname(os.path.normpath(akt)))
 
     def doppelklick(index):
-        pfad = modell.filePath(index)
+        pfad = modell.filePath(proxy.mapToSource(index))
         if os.path.isdir(pfad):
             gehe(pfad)
         else:
@@ -245,7 +309,7 @@ def fenster(startpfad=None):
     def ordner_menue(punkt):
         index = ansicht.indexAt(punkt)
         akt = nav["verlauf"][-1] if nav["verlauf"] else None
-        pfad = modell.filePath(index) if index.isValid() else akt
+        pfad = modell.filePath(proxy.mapToSource(index)) if index.isValid() else akt
         m = QMenu(win)
         a1 = m.addAction("Öffnen") if index.isValid() else None
         a2 = m.addAction("Im Dateimanager öffnen (kopieren, löschen, umbenennen …)")
@@ -308,9 +372,30 @@ def fenster(startpfad=None):
             elif wahl is a_eig:
                 eigenschaften(self.l)
 
+    class RechnerZeile(QFrame):
+        def __init__(self, r):
+            super().__init__()
+            self.r = r
+            self.setObjectName("zeile")
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            h = QHBoxLayout(self)
+            sym = QLabel()
+            sym.setPixmap(QIcon.fromTheme("computer").pixmap(48, 48))
+            h.addWidget(sym)
+            v = QVBoxLayout()
+            n = QLabel(r["name"])
+            n.setStyleSheet("font-size:12pt;font-weight:bold")
+            v.addWidget(n)
+            v.addWidget(QLabel("%s – Doppelklick, um Dateien auszutauschen (der andere Computer muss es erlauben)" % r["ip"]))
+            h.addLayout(v, 1)
+
+        def mouseDoubleClickEvent(self, e):
+            subprocess.Popen(["/usr/local/bin/syz-austausch", "--verbinden", self.r["ip"]])
+
     def neu_zeichnen():
         liste = laufwerke()
-        schluessel = [(l["pfad"], l["mount"]) for l in liste]
+        rechner = netzwerk_rechner()
+        schluessel = [(l["pfad"], l["mount"]) for l in liste] + [r["ip"] for r in rechner]
         if schluessel == stand["schluessel"]:
             return
         stand["schluessel"] = schluessel
@@ -325,6 +410,12 @@ def fenster(startpfad=None):
             v.addWidget(g)
             for l in gruppe:
                 v.addWidget(Zeile(l))
+        if rechner:
+            g = QLabel("Computer im Netzwerk")
+            g.setObjectName("gruppe")
+            v.addWidget(g)
+            for r in rechner:
+                v.addWidget(RechnerZeile(r))
         v.addStretch(1)
         scroll.setWidget(inhalt)
 

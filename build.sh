@@ -190,6 +190,9 @@ install -m 755 "$SRC/syz-arbeitsplatz.py" $INC/usr/local/bin/syz-arbeitsplatz
 python3 -B "$SRC/syz-arbeitsplatz.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=Arbeitsplatz\nComment=Festplatten und USB-Sticks anzeigen\nIcon=computer\nExec=/usr/local/bin/syz-arbeitsplatz\nCategories=System;\nKeywords=Computer;Laufwerke;Festplatte;USB;Stick;\n' > $INC/usr/share/applications/syz-arbeitsplatz.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Laufwerkswache\nExec=/usr/local/bin/syz-arbeitsplatz --wache\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-laufwerkswache.desktop
+install -m 755 "$SRC/syz-austausch.py" $INC/usr/local/bin/syz-austausch
+timeout 120 python3 -B "$SRC/syz-austausch.py" --selftest
+printf '[Desktop Entry]\nType=Application\nName=SyZ Austausch\nExec=/usr/local/bin/syz-austausch --dienst\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-austausch.desktop
 install -m 755 "$SRC/syz-bthinweis.py" $INC/usr/local/bin/syz-bthinweis
 cat > $INC/usr/local/bin/syz-btsenden <<'BTSEOF'
 #!/bin/sh
@@ -850,6 +853,12 @@ for v in 10.0.0 9.4.0; do
   fi
 done
 
+# Firewall: Austausch nur aus dem eigenen Heimnetz erlauben (Suche per UDP, Dateien per TCP)
+for netz in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+  ufw allow from $netz to any port 47474 proto udp || true
+  ufw allow from $netz to any port 47475 proto tcp || true
+done
+ufw status verbose 2>&1 | head -20 | sed 's/^/UFW: /' || true
 # Firewall
 sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
 systemctl enable ufw
