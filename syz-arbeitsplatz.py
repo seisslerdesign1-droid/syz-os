@@ -51,7 +51,7 @@ def laufwerke(daten=None):
                     name = "SyZ OS Stick"
             if not name:
                 name = "USB-Stick" if extern else "Festplatte"
-            ergebnis.append({"pfad": dev["path"], "name": name, "groesse": int(dev.get("size") or 0), "mount": mount,
+            ergebnis.append({"platte": wurzel["path"], "pfad": dev["path"], "name": name, "groesse": int(dev.get("size") or 0), "mount": mount,
                              "extern": extern, "fs": fs})
         for kind in dev.get("children") or []:
             durch(kind, dev if typ == "disk" else eltern)
@@ -81,6 +81,32 @@ def oeffnen(pfad, mount=None):
             subprocess.run(["kdialog", "--error", "Das Laufwerk konnte nicht geöffnet werden.\n\n" + text.strip()])
             return
     subprocess.Popen(["dolphin", "--new-window", mount])
+
+
+def entfernen(l):
+    """Sicher entfernen: erst aushaengen, dann den Stick abschalten."""
+    if l["mount"]:
+        r = subprocess.run(["udisksctl", "unmount", "-b", l["pfad"]], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            subprocess.run(["kdialog", "--error", "Der Stick wird noch benutzt. Schließen Sie bitte zuerst alle Fenster und Programme, die darauf zugreifen.\n\n" + r.stderr.strip()])
+            return
+    subprocess.run(["udisksctl", "power-off", "-b", l["platte"]], capture_output=True, text=True, timeout=30)
+    subprocess.run(["kdialog", "--passivepopup", "Sie können den Stick jetzt abziehen.", "5"])
+
+
+def formatieren(l):
+    if subprocess.run(["kdialog", "--warningyesno", "Beim Formatieren von \"%s\" gehen ALLE Daten darauf verloren.\n\nDas Formatierungsprogramm jetzt öffnen?" % l["name"]]).returncode == 0:
+        if l["mount"]:
+            subprocess.run(["udisksctl", "unmount", "-b", l["pfad"]], capture_output=True, text=True, timeout=60)
+        subprocess.Popen(["partitionmanager"])
+
+
+def eigenschaften(l):
+    b = belegung(l["mount"])
+    text = "Name: %s\nGröße: %s\nDateisystem: %s" % (l["name"], groesse(l["groesse"]), l["fs"])
+    if b:
+        text += "\nBelegt: %s\nFrei: %s" % (groesse(b[1]), groesse(b[0] - b[1]))
+    subprocess.run(["kdialog", "--title", "Eigenschaften", "--msgbox", text])
 
 
 def wache():
@@ -117,7 +143,7 @@ def selftest():
 def fenster():
     from PyQt6.QtCore import Qt, QTimer
     from PyQt6.QtGui import QIcon
-    from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
+    from PyQt6.QtWidgets import (QApplication, QFrame, QMenu, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
     app = QApplication(sys.argv)
     win = QWidget()
@@ -166,6 +192,22 @@ def fenster():
 
         def mouseDoubleClickEvent(self, e):
             oeffnen(self.l["pfad"], self.l["mount"])
+
+        def contextMenuEvent(self, e):
+            m = QMenu(self)
+            a_oeffnen = m.addAction("Öffnen")
+            a_weg = m.addAction("Sicher entfernen") if self.l["extern"] else None
+            a_format = m.addAction("Formatieren …")
+            a_eig = m.addAction("Eigenschaften")
+            wahl = m.exec(e.globalPos())
+            if wahl is a_oeffnen:
+                oeffnen(self.l["pfad"], self.l["mount"])
+            elif a_weg is not None and wahl is a_weg:
+                entfernen(self.l)
+            elif wahl is a_format:
+                formatieren(self.l)
+            elif wahl is a_eig:
+                eigenschaften(self.l)
 
     def neu_zeichnen():
         liste = laufwerke()
