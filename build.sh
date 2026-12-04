@@ -186,6 +186,9 @@ python3 -B "$SRC/syz-screenshot.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=Screenshot\nGenericName=Bildschirmfoto\nComment=Bildschirmfoto aufnehmen (Druck-Taste)\nIcon=spectacle\nExec=/usr/local/bin/syz-screenshot\nCategories=Utility;\nKeywords=screenshot;bildschirmfoto;ausschneiden;\n' > $INC/usr/share/applications/syz-screenshot.desktop
 printf '[Desktop Entry]\nType=Application\nName=Screenshot (Bereich)\nIcon=spectacle\nExec=/usr/local/bin/syz-screenshot --bereich\nNoDisplay=true\n' > $INC/usr/share/applications/syz-screenshot-bereich.desktop
 # Rechtsklick im Explorer: "ZIP-Datei erstellen" (statt "Komprimieren")
+install -m 755 "$SRC/syz-arbeitsplatz.py" $INC/usr/local/bin/syz-arbeitsplatz
+python3 -B "$SRC/syz-arbeitsplatz.py" --selftest
+printf '[Desktop Entry]\nType=Application\nName=SyZ Laufwerkswache\nExec=/usr/local/bin/syz-arbeitsplatz --wache\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-laufwerkswache.desktop
 install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
 python3 -B "$SRC/syz-zip.py" --selftest
 mkdir -p $INC/usr/share/kio/servicemenus
@@ -574,7 +577,7 @@ cat > $INC/etc/skel/Desktop/arbeitsplatz.desktop <<'EOF'
 Type=Application
 Name=Arbeitsplatz
 Icon=computer
-Exec=dolphin --new-window computer:///
+Exec=/usr/local/bin/syz-arbeitsplatz
 EOF
 cat > $INC/etc/skel/Desktop/papierkorb.desktop <<'EOF'
 [Desktop Entry]

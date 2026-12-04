@@ -823,13 +823,13 @@ for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
 print("PLATZ-HINWEIS DATEIEN:", n)
 PLATZPATCH
 ) || true
-# Seitenleiste im Dateimanager: "Wechselmedien" heisst hier "Speichermedien" (Übersetzungsdateien neu erzeugen)
+# Seitenleiste im Dateimanager: "Wechselmedien" heisst hier "Laufwerke" (Übersetzungsdateien neu erzeugen)
 (
   set +e
   for mo in $(grep -rl --include=*.mo "Wechselmedien" /usr/share/locale/de/LC_MESSAGES 2>/dev/null); do
     if msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null; then
-      sed -i 's/^msgstr "Wechselmedien"$/msgstr "Speichermedien"/' /tmp/syz-t.po
-      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null; then cp /tmp/syz-t.mo "$mo"; echo "SPEICHERMEDIEN GEPATCHT: $mo"; fi
+      sed -i 's/^msgstr "Wechselmedien"$/msgstr "Laufwerke"/' /tmp/syz-t.po
+      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null; then cp /tmp/syz-t.mo "$mo"; echo "LAUFWERKE GEPATCHT: $mo"; fi
     fi
   done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
