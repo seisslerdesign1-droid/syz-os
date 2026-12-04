@@ -111,19 +111,25 @@ def online():
 
 
 def mount_candidates():
-    """Haengt Laufwerke ein, die noch nicht eingehaengt sind (Stick, externe Platte)."""
+    """Haengt nur Wechseldatentraeger ein (Stick, externe Platte). Die Platten im Rechner (Windows) bleiben unberuehrt,
+    damit keine Berechtigungsfenster aufgehen."""
     try:
-        out = subprocess.run(["lsblk", "-J", "-o", "PATH,TYPE,FSTYPE,MOUNTPOINT,RM"], capture_output=True, text=True,
-                             timeout=20).stdout
+        out = subprocess.run(["lsblk", "-J", "-o", "PATH,TYPE,FSTYPE,MOUNTPOINT,RM,HOTPLUG,TRAN"], capture_output=True,
+                             text=True, timeout=20).stdout
         devices = json.loads(out).get("blockdevices", [])
     except (OSError, subprocess.SubprocessError, ValueError):
         return
-    stack = list(devices)
+    stack = [(d, False) for d in devices]
     while stack:
-        d = stack.pop()
-        stack.extend(d.get("children") or [])
-        if d.get("type") == "part" and not d.get("mountpoint") and d.get("fstype") in FILE_FS:
-            subprocess.run(["udisksctl", "mount", "-b", d["path"]], capture_output=True, timeout=60)
+        d, extern = stack.pop()
+        extern = extern or str(d.get("rm")).lower() in ("1", "true") or str(d.get("hotplug")).lower() in ("1", "true") \
+            or d.get("tran") == "usb"
+        stack.extend((c, extern) for c in (d.get("children") or []))
+        if extern and d.get("type") == "part" and not d.get("mountpoint") and d.get("fstype") in FILE_FS:
+            try:
+                subprocess.run(["udisksctl", "mount", "-b", d["path"]], capture_output=True, timeout=8)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
 
 def find_transfers():
@@ -294,9 +300,18 @@ def gui():
             return lay
 
         def build(self, transfers):
-            self.page("hallo", "Willkommen bei SyZ OS",
-                      "Schön, dass Sie da sind. In wenigen Schritten richten wir alles ein. "
-                      "Was Sie nicht brauchen, können Sie überspringen.", next_text="Los geht's")
+            lay0 = self.page("hallo", "Willkommen bei SyZ OS",
+                             "Schön, dass Sie da sind. In wenigen Schritten richten wir alles ein. "
+                             "Was Sie nicht brauchen, können Sie überspringen.", next_text="Los geht's")
+            if not self.folders:
+                hint = QLabel("Wollten Sie Dateien oder Programme von Windows mitnehmen? Stecken Sie dazu den USB-Stick "
+                              "mit dem Transfer-Ordner ein und klicken Sie auf „Stick suchen“.")
+                hint.setWordWrap(True)
+                hint.setStyleSheet("font-size: 14px;")
+                lay0.addWidget(hint)
+                find = QPushButton("Stick suchen")
+                find.clicked.connect(self.find_stick)
+                lay0.addWidget(find)
             if not online():
                 lay = self.page("internet", "Mit dem WLAN verbinden",
                                 "Für Programme und Updates brauchen wir das Internet. Klicken Sie auf den Knopf, "
@@ -391,6 +406,11 @@ def gui():
             lay.addWidget(self.bar)
             lay.addStretch(1)
             self.pages[-1]["w"].setProperty("final", True)
+
+        def find_stick(self):
+            """Sucht den Stick noch einmal; wenn der Transfer-Ordner da ist, startet das Fenster neu und zeigt die Schritte."""
+            if find_transfers():
+                os.execv(sys.executable, [sys.executable] + sys.argv)
 
         def open_wlan(self):
             """Das WLAN-Fenster, wie bei Klick auf das WLAN-Symbol in der Taskleiste (gleiches Programm in eigenem Fenster)."""
@@ -522,11 +542,22 @@ def main():
             continue
         folders += f
         names += n
-    QApplication, Wizard = gui()
-    app = QApplication(sys.argv)
-    win = Wizard(transfers, folders, match_programs(names))
-    win.show()
-    return app.exec()
+    try:
+        QApplication, Wizard = gui()
+        app = QApplication(sys.argv)
+        win = Wizard(transfers, folders, match_programs(names))
+        win.show()
+        return app.exec()
+    except Exception:
+        import traceback
+        try:
+            logdir = os.path.expanduser("~/.cache")
+            os.makedirs(logdir, exist_ok=True)
+            with open(os.path.join(logdir, "syz-willkommen.log"), "a") as f:
+                f.write(traceback.format_exc() + "\n")
+        except OSError:
+            pass
+        return 1
 
 
 def selftest():

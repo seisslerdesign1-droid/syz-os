@@ -336,7 +336,7 @@ ExecStart=/usr/local/sbin/syz-brand
 [Install]
 WantedBy=multi-user.target
 EOF
-printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 nowatchdog"\nGRUB_RECORDFAIL_TIMEOUT=0\n' > $INC/etc/default/grub.d/92-syz-fast.cfg
+printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 nowatchdog"\nGRUB_RECORDFAIL_TIMEOUT=0\nGRUB_DISABLE_RECOVERY=true\n' > $INC/etc/default/grub.d/92-syz-fast.cfg
 printf 'GRUB_DISTRIBUTOR="Debian"\nGRUB_BACKGROUND=""\n' > $INC/etc/default/grub.d/91-syz-name.cfg
 
 # ---------- Deinstallieren im Startmenue ----------
@@ -672,6 +672,18 @@ cat > config/hooks/normal/9100-syz-system.hook.chroot <<'EOF'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 chmod +x /usr/local/sbin/syz-hat-passwort /usr/local/sbin/syz-polkit /usr/local/sbin/syz-login /usr/local/sbin/syz-efi /usr/local/sbin/syz-brand /usr/local/sbin/syz-epic /usr/local/bin/syz-flatpak
+# Laufwerke einhaengen ohne Berechtigungsfenster (angemeldeter Nutzer am eigenen Rechner)
+mkdir -p /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/49-syz-laufwerke.rules <<'POLEOF'
+polkit.addRule(function(action, subject) {
+    if (subject.local && subject.active &&
+        (action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-other-seat")) {
+        return polkit.Result.YES;
+    }
+});
+POLEOF
 /usr/local/sbin/syz-polkit
 cat /etc/pam.d/polkit-1
 systemctl enable syz-name.service syz-login.service syz-efi.service syz-epic-update.timer
@@ -806,6 +818,50 @@ for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
 print("PLATZ-HINWEIS DATEIEN:", n)
 PLATZPATCH
 ) || true
+# Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
+(
+  set +e
+  python3 - <<'FERTIGPATCH'
+import os, re
+VARIANTEN = [
+    "<h1>Fertig!</h1>Starten Sie jetzt neu und entfernen Sie den USB-Stick, wenn Sie dazu aufgefordert werden. Dann auf „Jetzt neu starten“ klicken.",
+    "<h1>Fertig!</h1>Neu starten und den USB-Stick entfernen, wenn Sie dazu aufgefordert werden. Dann „Jetzt neu starten“ anklicken.",
+    "<h1>Fertig!</h1>Jetzt neu starten und den USB-Stick entfernen, wenn Sie dazu aufgefordert werden.",
+    "<h1>Fertig!</h1>USB-Stick entfernen, wenn gefragt.",
+]
+muster = re.compile(rb"<h1>All done\.</h1>[^\0]*")
+n = 0
+for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            if os.path.islink(p) or ".so" not in f or "calamares" not in p.lower():
+                continue
+            try:
+                b = open(p, "rb").read()
+            except Exception:
+                continue
+            def ersetzen(m):
+                global n
+                alt = m.group(0)
+                for v in VARIANTEN:
+                    neu = v.encode("utf-8")
+                    if len(neu) <= len(alt):
+                        n += 1
+                        print("FERTIG-HINWEIS GEPATCHT:", p, len(alt), "->", len(neu))
+                        return neu + b"\0" * 0 + b" " * (len(alt) - len(neu))
+                print("FERTIG-HINWEIS ZU KURZ:", p, len(alt))
+                return alt
+            b2 = muster.sub(ersetzen, b)
+            if b2 != b:
+                open(p, "wb").write(b2)
+print("FERTIG-HINWEIS DATEIEN:", n)
+FERTIGPATCH
+  # Haken "Jetzt neu starten" gleich gesetzt
+  f=/etc/calamares/modules/finished.conf
+  [ -f $f ] && sed -i -E 's/^(restartNowEnabled:).*/\1 true/; s/^(restartNowChecked:).*/\1 true/' $f
+  grep -n "restartNow" $f 2>/dev/null
+) || true
 python3 - <<'PY'
 import os
 import re
@@ -877,6 +933,26 @@ Haben Sie das schon gemacht oder brauchen Sie es nicht? Dann geht es mit „Weit
 
 Achtung: Wenn Sie Windows ersetzen, sind alle Dateien auf diesem PC danach gelöscht." 2>/dev/null
 [ "$?" = 1 ] && exit 0
+# Windows nicht sauber heruntergefahren (Schnellstart/Ruhezustand)? Dann kann das Verkleinern spaeter scheitern: vorher verstaendlich sagen, was zu tun ist
+if command -v ntfs-3g.probe >/dev/null 2>&1; then
+  UNSAUBER=""
+  for DEV in $(lsblk -rno PATH,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); do
+    findmnt -n "$DEV" >/dev/null 2>&1 && continue
+    ntfs-3g.probe --readwrite "$DEV" >/dev/null 2>&1 || UNSAUBER="$UNSAUBER $DEV"
+  done
+  if [ -n "$UNSAUBER" ]; then
+    kdialog --title "SyZ OS installieren" --yes-label "Trotzdem fortfahren" --no-label "Abbrechen" --warningyesno "Windows wurde nicht sauber heruntergefahren.
+
+Wenn Sie SyZ OS neben Windows installieren, kann es hier einen Fehler geben. So vermeiden Sie das:
+
+1. Starten Sie Windows.
+2. Halten Sie die Umschalttaste gedrückt und klicken Sie auf „Herunterfahren“.
+3. Starten Sie danach wieder von diesem Stick.
+
+Wenn Sie Windows ersetzen und nichts davon behalten möchten, können Sie trotzdem fortfahren." 2>/dev/null
+    [ "$?" = 1 ] && exit 0
+  fi
+fi
 STICK=""
 QUELLE=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null || findmnt -n -o SOURCE /usr/lib/live/mount/medium 2>/dev/null)
 if [ -n "$QUELLE" ] && [ -b "$QUELLE" ]; then
@@ -1122,6 +1198,31 @@ ExecStart=/usr/local/sbin/syz-bootmenu
 WantedBy=multi-user.target
 BMSVC
 systemctl enable syz-bootmenu.service
+# Beim Herunterfahren/Neustart vom Stick: Meldung, dass der USB-Stick entfernt werden soll (nur im Live-System)
+cat > /usr/local/sbin/syz-stickhinweis <<'SHEOF'
+#!/bin/sh
+(plymouth --ping && plymouth quit) >/dev/null 2>&1
+chvt 1 >/dev/null 2>&1
+printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > /dev/tty1 2>/dev/null
+sleep 8
+exit 0
+SHEOF
+chmod 755 /usr/local/sbin/syz-stickhinweis
+cat > /etc/systemd/system/syz-stickhinweis.service <<'SHSVC'
+[Unit]
+Description=Hinweis: USB-Stick entfernen
+ConditionKernelCommandLine=boot=live
+After=local-fs.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/syz-stickhinweis
+TimeoutStopSec=30
+[Install]
+WantedBy=multi-user.target
+SHSVC
+systemctl enable syz-stickhinweis.service
 # Sprache: Programme starten in der Sprache, in der das System installiert wurde (Systemsprache aus /etc/default/locale)
 cat > /usr/local/sbin/syz-sprache <<'SPRACHE'
 #!/bin/sh

@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import uuid
 
 TRANSFER = "SyZ-Transfer"
@@ -138,15 +139,18 @@ def default_target():
 
 def gui():
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import messagebox, ttk
 
     root = tk.Tk()
     root.title("Windows-SyZOS-Transfer")
-    root.geometry("640x640")
+    root.geometry("680x780")
+    root.minsize(640, 700)
     state = {"target": default_target(), "cancel": False, "running": False}
     sizes, vars_ = {}, {}
     programs = []
 
+    bottom = tk.Frame(root)
+    bottom.pack(side="bottom", fill="x", pady=(0, 12))
     tk.Label(root, text="Windows-SyZOS-Transfer", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
     tk.Label(root, text="Wählen Sie, was Sie in SyZ OS mitnehmen möchten. Ihre Dateien bleiben unter Windows unverändert.",
              wraplength=600, justify="left", font=("Segoe UI", 10)).pack(anchor="w", padx=16, pady=(0, 10))
@@ -170,9 +174,8 @@ def gui():
     inc_prog = tk.BooleanVar(value=True)
     tk.Checkbutton(root, text="Programmliste mitnehmen", variable=inc_prog, font=("Segoe UI", 11)).pack(anchor="w", padx=16)
 
-    tk.Label(root, text="Speicherort:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=16, pady=(10, 0))
-    target_lbl = tk.Label(root, text=state["target"], font=("Segoe UI", 10))
-    target_lbl.pack(anchor="w", padx=16)
+    tk.Label(root, text="Gespeichert wird auf diesem Stick (%s)." % state["target"], font=("Segoe UI", 10)).pack(
+        anchor="w", padx=16, pady=(10, 0))
     gauge = ttk.Progressbar(root, length=600, maximum=100)
     gauge.pack(padx=16, pady=(6, 0))
     gauge_lbl = tk.Label(root, text="", font=("Segoe UI", 10))
@@ -186,16 +189,28 @@ def gui():
         try:
             du = shutil.disk_usage(state["target"])
         except OSError:
-            gauge_lbl.config(text="Speicherort nicht lesbar", fg="red")
+            gauge_lbl.config(text="Der Stick ist nicht lesbar", fg="red")
             return
         pct = usage_percent(du.used, du.total, add)
         gauge["value"] = min(pct, 100)
         if add > du.free:
-            gauge_lbl.config(text="Zu wenig Platz: es fehlen %s. Wählen Sie weniger aus oder einen anderen Speicherort." %
+            gauge_lbl.config(text="Zu wenig Platz auf dem Stick: es fehlen %s. Wählen Sie weniger aus." %
                              human(add - du.free), fg="red")
         else:
-            gauge_lbl.config(text="Der Speicherort ist danach zu %d %% voll (%s von %s frei)." % (
+            gauge_lbl.config(text="Der Stick ist danach zu %d %% voll (%s von %s frei)." % (
                 round(pct), human(du.free - add), human(du.total)), fg="black")
+
+    wait = ttk.Progressbar(root, length=600, mode="indeterminate")
+    wait.pack(padx=16, pady=(8, 0))
+    wait_lbl = tk.Label(root, text="Ordner werden gezählt … einen Moment bitte.", font=("Segoe UI", 10))
+    wait_lbl.pack(anchor="w", padx=16)
+    wait.start(12)
+
+    def measure_done():
+        wait.stop()
+        wait.pack_forget()
+        wait_lbl.pack_forget()
+        start.config(state="normal")
 
     def measure():
         for name, (v, path) in vars_.items():
@@ -203,16 +218,10 @@ def gui():
             root.after(0, lambda n=name: labels[n].config(text=human(sizes[n]), fg="black"))
         root.after(0, update)
         if os.name == "nt":
+            root.after(0, lambda: wait_lbl.config(text="Programmliste wird gelesen …"))
             programs.extend(list_programs())
+        root.after(0, measure_done)
 
-    def change_target():
-        d = filedialog.askdirectory(title="Speicherort wählen (Stick oder externe Festplatte)")
-        if d:
-            state["target"] = d
-            target_lbl.config(text=d)
-            update()
-
-    tk.Button(root, text="Speicherort ändern", command=change_target).pack(anchor="w", padx=16, pady=(4, 0))
     bar = ttk.Progressbar(root, length=600, maximum=100)
     bar.pack(padx=16, pady=(14, 0))
     result = tk.Label(root, text="", font=("Segoe UI", 10), wraplength=600, justify="left")
@@ -226,24 +235,32 @@ def gui():
         add = sum(sizes[n] for n, _ in chosen)
         try:
             if add > shutil.disk_usage(state["target"]).free:
-                messagebox.showwarning("Zu wenig Platz", "Der Speicherort ist zu klein für diese Auswahl.")
+                messagebox.showwarning("Zu wenig Platz", "Der Stick ist zu klein für diese Auswahl.")
                 return
         except OSError:
-            messagebox.showwarning("Speicherort", "Der Speicherort ist nicht lesbar.")
+            messagebox.showwarning("Stick", "Der Stick ist nicht lesbar.")
             return
         state["running"], state["cancel"] = True, False
         start.config(state="disabled")
+        cancel_btn.pack(side="left", padx=8)
+        result.config(text="Wird kopiert … das kann bei großen Mengen dauern.")
 
         def work():
             done, errors = [0], 0
             total = add or 1
+            t0 = time.time()
             items = []
             for name, path in chosen:
                 dst = os.path.join(state["target"], TRANSFER, "Dateien", name)
 
                 def prog_cb(n):
                     done[0] += n
-                    root.after(0, lambda: bar.config(value=100.0 * done[0] / total))
+                    el = max(time.time() - t0, 1.0)
+                    rest = (total - done[0]) / (done[0] / el) if done[0] else 0
+                    txt = "%s von %s kopiert" % (human(done[0]), human(total))
+                    if done[0] and el > 10:
+                        txt += ", noch etwa %d Min." % max(1, round(rest / 60))
+                    root.after(0, lambda: (bar.config(value=100.0 * done[0] / total), result.config(text=txt)))
                 errors += copy_folder(path, dst, prog_cb, lambda: state["cancel"])
                 items.append((name, sizes[name]))
                 if state["cancel"]:
@@ -255,11 +272,14 @@ def gui():
                    "Ihre Dateien werden dort übernommen." if not state["cancel"] else "Abgebrochen.")
             if errors:
                 msg += " (%d Dateien ließen sich nicht kopieren.)" % errors
-            root.after(0, lambda: (result.config(text=msg), start.config(state="normal")))
+            root.after(0, lambda: (result.config(text=msg), start.config(state="normal"), cancel_btn.pack_forget()))
         threading.Thread(target=work, daemon=True).start()
 
-    start = tk.Button(root, text="Auf den Stick kopieren", font=("Segoe UI", 12, "bold"), command=run)
-    start.pack(pady=12)
+    btns = tk.Frame(bottom)
+    btns.pack()
+    start = tk.Button(btns, text="Auf den Stick kopieren", font=("Segoe UI", 12, "bold"), command=run, state="disabled")
+    start.pack(side="left")
+    cancel_btn = tk.Button(btns, text="Abbrechen", font=("Segoe UI", 12), command=lambda: state.update(cancel=True))
     threading.Thread(target=measure, daemon=True).start()
     root.protocol("WM_DELETE_WINDOW", lambda: (state.update(cancel=True), root.destroy()))
     root.mainloop()

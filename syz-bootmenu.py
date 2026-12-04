@@ -8,7 +8,7 @@ import sys
 
 CFG = "/etc/default/grub.d/91-syz-dual.cfg"
 GEWUENSCHT = ("GRUB_TIMEOUT_STYLE=menu\nGRUB_TIMEOUT=10\nGRUB_DEFAULT=saved\nGRUB_SAVEDEFAULT=true\n"
-              "GRUB_DISABLE_OS_PROBER=false\n")
+              "GRUB_DISABLE_OS_PROBER=false\nGRUB_DISABLE_RECOVERY=true\n")
 
 
 def run(*cmd):
