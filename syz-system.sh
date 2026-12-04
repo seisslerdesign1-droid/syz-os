@@ -283,6 +283,38 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
 done
 # Rechtsklick: das englisch-technische "Komprimieren" von Ark entfaellt, dafuer gibt es "ZIP-Datei erstellen" (syz-zip)
 find /usr/lib -name 'compressfileitemaction.so' -print -delete
+# Bilderanzeige (Gwenview): Werkzeugleiste mit Bearbeitung statt Haus/Ansehen/Seitenleiste
+(
+  set +e
+  python3 - <<'GWPATCH'
+import glob, re
+dateien = glob.glob("/usr/share/kxmlgui*/gwenview/gwenviewui.rc")
+print("GWENVIEW-RC:", dateien)
+neu = """<ToolBar name="mainToolBar" noMerge="1" iconText="icontextright">
+    <Action name="browse" />
+    <Action name="go_previous" />
+    <Action name="go_next" />
+    <Separator />
+    <Action name="rotate_left" />
+    <Action name="rotate_right" />
+    <Action name="mirror" />
+    <Action name="flip" />
+    <Action name="crop" />
+    <Separator />
+    <Action name="share" />
+    <Action name="fullscreen" />
+    <Action name="hamburger_menu" />
+  </ToolBar>"""
+for d in dateien:
+    t = open(d, encoding="utf-8").read()
+    t2, n = re.subn(r'<ToolBar name="mainToolBar".*?</ToolBar>', neu, t, count=1, flags=re.S)
+    if n:
+        open(d, "w", encoding="utf-8").write(t2)
+        print("GWENVIEW-TOOLBAR GEPATCHT:", d)
+    else:
+        print("GWENVIEW-TOOLBAR NICHT GEFUNDEN:", d)
+GWPATCH
+) || true
 # Rechtsklick-Menue aufraeumen: Zusatzmodule fuer Teilen, Stichwoerter, Aktivitaeten, "In neuen Ordner verschieben"
 echo "KFILEITEMACTIONS VORHER:"; find /usr/lib /usr/share/kio/servicemenus /usr/share/kservices5 -ipath '*fileitemaction*' -o -ipath '*servicemenus*' 2>/dev/null | sort | sed 's/^/  /'
 find /usr/lib -ipath '*kfileitemaction*' \( -iname '*tags*' -o -iname '*share*' -o -iname '*activit*' -o -iname '*newfolder*' -o -iname '*movetonew*' -o -iname '*folderwithselection*' -o -iname '*compress*' -o -iname '*kdeconnect*' \) -print -delete
