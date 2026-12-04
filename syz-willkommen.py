@@ -392,7 +392,10 @@ def gui():
             area.setWidget(inner)
             lay.addWidget(area, 1)
             self.page("tipps", "Gut zu wissen",
-                      "• Einen Virenschutz brauchen Sie nicht.\n"
+                      "• Einen Virenschutz brauchen Sie normalerweise nicht: Die meisten Viren sind für Windows geschrieben "
+                      "und laufen hier gar nicht. Zudem darf ein Programm hier nichts am System ändern, ohne dass Sie es "
+                      "bestätigen. Wichtig sind Updates und Programme aus dem SyZ Store. Vorsicht bleibt bei E-Mail-Anhängen, "
+                      "unbekannten Webseiten und Windows-Programmen (.exe) aus unsicheren Quellen.\n\n"
                       "• Windows-Taste + E: Explorer\n• Windows-Taste + D: Desktop zeigen\n"
                       "• Windows-Taste + L: Sperren\n• Windows-Taste + Umschalt + S: Bildschirmfoto\n"
                       "• Strg + Alt + Entf: Task-Manager\n• Windows-Programme: Doppelklick auf die .exe-Datei")
