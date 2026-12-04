@@ -869,6 +869,13 @@ PLATZPATCH
       if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null; then cp /tmp/syz-t.mo "$mo"; echo "LAUFWERKE GEPATCHT: $mo"; fi
     fi
   done
+  # Der Ordner heisst auf der Platte "Desktop", also soll er auch so in der Seitenleiste stehen
+  for mo in $(ls /usr/share/locale/de/LC_MESSAGES/kio*.mo /usr/share/locale/de/LC_MESSAGES/dolphin*.mo /usr/share/locale/de/LC_MESSAGES/libkonq*.mo 2>/dev/null); do
+    if msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null; then
+      perl -0pi -e 's/(msgid "Desktop"\nmsgstr )"Arbeitsfläche"/$1"Desktop"/g' /tmp/syz-t.po
+      if grep -q 'msgid "Desktop"' /tmp/syz-t.po && msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null && ! cmp -s /tmp/syz-t.mo "$mo"; then cp /tmp/syz-t.mo "$mo"; echo "DESKTOP-NAME GEPATCHT: $mo"; fi
+    fi
+  done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
 ) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
