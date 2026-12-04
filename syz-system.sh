@@ -275,7 +275,7 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
          /usr/share/applications/nm-connection-editor.desktop /usr/share/applications/org.kde.plasma.fallback-session*.desktop \
          /usr/share/applications/cups.desktop /usr/share/applications/hplip*.desktop /usr/share/applications/org.kde.print-queue.desktop \
          /usr/share/applications/libreoffice-startcenter.desktop /usr/share/applications/org.kde.okular.desktop /usr/share/applications/libreoffice-draw.desktop /usr/share/applications/libreoffice-math.desktop \
-         /usr/share/applications/org.kde.konqueror.desktop /usr/share/applications/konqueror.desktop /usr/share/applications/kfmclient*.desktop /usr/share/applications/org.rncbc.qsynth.desktop /usr/share/applications/qsynth.desktop /usr/share/applications/net.lutris.Lutris.desktop /usr/share/applications/lutris.desktop \
+         /usr/share/applications/org.kde.gwenview.desktop /usr/share/applications/org.kde.gwenview*.desktop /usr/share/applications/org.kde.konqueror.desktop /usr/share/applications/konqueror.desktop /usr/share/applications/kfmclient*.desktop /usr/share/applications/org.rncbc.qsynth.desktop /usr/share/applications/qsynth.desktop /usr/share/applications/net.lutris.Lutris.desktop /usr/share/applications/lutris.desktop \
          /usr/share/applications/org.kde.kmenuedit.desktop /usr/share/applications/system-config-printer.desktop /usr/share/applications/timeshift-gtk.desktop /usr/share/applications/org.kde.kde-add-printer.desktop \
          /usr/share/applications/org.kde.kfind.desktop /usr/share/applications/org.kde.drkonqi*.desktop /usr/share/applications/org.kde.keditfiletype.desktop; do
   [ -f "$f" ] || continue
