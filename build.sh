@@ -205,6 +205,7 @@ while [ $i -lt $n ]; do f="$1"; shift; set -- "$@" -f "$f"; i=$((i+1)); done
 exec "$BIN" "$@"
 BTSEOF
 chmod 755 $INC/usr/local/bin/syz-btsenden
+mkdir -p $INC/usr/share/kio/servicemenus
 cat > $INC/usr/share/kio/servicemenus/syz-bluetooth.desktop <<'BTMEOF'
 [Desktop Entry]
 Type=Service
