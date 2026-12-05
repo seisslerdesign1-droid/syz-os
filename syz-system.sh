@@ -903,7 +903,9 @@ rightbrace = G-rightbrace
 102nd = G-102nd
 m = G-m
 KEYDEOF
-  KEYD=$(command -v keyd || ls /usr/bin/keyd /usr/sbin/keyd /usr/local/bin/keyd 2>/dev/null | head -1)
+  KEYD=$(command -v keyd || ls /usr/bin/keyd /usr/bin/keyd.rvaiya /usr/sbin/keyd /usr/local/bin/keyd 2>/dev/null | head -1)
+  echo "KEYD-DIENST: $(grep -h ExecStart /usr/lib/systemd/system/keyd.service 2>/dev/null)"
+  if [ -n "$KEYD" ] && [ ! -e /usr/bin/keyd ]; then ln -s "$KEYD" /usr/bin/keyd; fi
   echo "KEYD-DATEIEN: $(dpkg -L keyd 2>/dev/null | grep -E 'bin/keyd|keyd.service' | tr '\n' ' ')"
   if [ -n "$KEYD" ]; then
     echo "KEYD: $KEYD $($KEYD --version 2>&1 | head -1)"

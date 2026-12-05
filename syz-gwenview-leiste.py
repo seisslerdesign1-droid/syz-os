@@ -7,6 +7,7 @@ KDE sie anstelle der eingebauten verwendet."""
 import glob
 import os
 import re
+import subprocess
 import sys
 import zlib
 
@@ -41,6 +42,14 @@ def rc_finden(daten):
             d = zlib.decompressobj().decompress(daten[m.start():m.start() + 300000], 300000)
         except zlib.error:
             continue
+        if b"kpartgui" in d[:600] and b'name="gwenview"' in d and b"</kpartgui>" in d:
+            return d[:d.find(b"</kpartgui>") + 11].decode("utf-8", "replace")
+    for m in re.finditer(rb"\x28\xb5\x2f\xfd", daten):
+        try:
+            p = subprocess.run(["zstd", "-dc"], input=daten[m.start():m.start() + 300000], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        d = p.stdout
         if b"kpartgui" in d[:600] and b'name="gwenview"' in d and b"</kpartgui>" in d:
             return d[:d.find(b"</kpartgui>") + 11].decode("utf-8", "replace")
     return None
@@ -84,6 +93,10 @@ def selftest():
     assert gefunden and 'version="71"' in gefunden and "browse" in gefunden
     neu = leiste_ersetzen(gefunden)
     assert neu and "rotate_left" in neu and "go_start_page" not in neu and "<Menu name=\"file\">" in neu and 'version="71"' in neu
+    if subprocess.run(["which", "zstd"], capture_output=True).returncode == 0:
+        z = subprocess.run(["zstd", "-c"], input=rc.encode(), capture_output=True).stdout
+        g = rc_finden(os.urandom(100) + len(rc).to_bytes(4, "big") + z + os.urandom(100))
+        assert g and 'version="71"' in g
     assert rc_finden(b"nichts hier") is None
     print("GWENVIEW-LEISTE-OK")
 
