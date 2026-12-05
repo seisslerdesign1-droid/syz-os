@@ -317,7 +317,9 @@ for d in dateien:
 GWPATCH
 ) || true
 # Rechtsklick-Menue aufraeumen: Zusatzmodule fuer Teilen, Stichwoerter, Aktivitaeten, "In neuen Ordner verschieben"
+( set +e +o pipefail
 echo "KFILEITEMACTIONS VORHER:"; find /usr/lib /usr/share/kio/servicemenus /usr/share/kservices5 -ipath '*fileitemaction*' -o -ipath '*servicemenus*' 2>/dev/null | sort | sed 's/^/  /'
+) || true
 find /usr/lib -ipath '*kfileitemaction*' \( -iname '*tags*' -o -iname '*share*' -o -iname '*activit*' -o -iname '*newfolder*' -o -iname '*movetonew*' -o -iname '*folderwithselection*' -o -iname '*compress*' -o -iname '*kdeconnect*' \) -print -delete
 find /usr/share/kio/servicemenus /usr/share/kservices5/ServiceMenus -iname '*ark*' -o -iname '*compress*' -o -iname '*extract*' 2>/dev/null | grep -v syz | while read f; do echo "SERVICEMENU ENTFERNT: $f"; rm -f "$f"; done
 # Eigene Eintraege im Dateimanager-Menue ausblenden: Adresse kopieren, Hier duplizieren, Terminal hier oeffnen
@@ -888,7 +890,9 @@ PLATZPATCH
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
 ) || true
 # Diagnose: woher kommt die Meldung "Neues Geraet erkannt ... wird eingerichtet"?
-echo "MELDUNG-NEUES-GERAET:"; grep -rl --include=*.mo -e "eingerichtet" /usr/share/locale/de/LC_MESSAGES 2>/dev/null | head -20; grep -rl "wird eingerichtet" /usr/share/knotifications6 /usr/share/knotifications5 2>/dev/null | head
+( set +e +o pipefail
+  echo "MELDUNG-NEUES-GERAET:"; grep -rl --include=*.mo -e "wird eingerichtet" /usr/share/locale/de/LC_MESSAGES 2>/dev/null | head -20; grep -rl "wird eingerichtet" /usr/share/knotifications6 /usr/share/knotifications5 2>/dev/null | head
+) || true
 # Ueberall "Desktop" statt "Arbeitsflaeche" (Uebersetzungsdateien und Menueeintraege)
 (
   set +e
@@ -1070,8 +1074,10 @@ PSTEOF
   /usr/local/sbin/syz-programme
 ) || true
 # Diagnose fuer spaeter: Aufbau des Bluetooth-Symbols in der Leiste (QML-Dateien)
+( set +e +o pipefail
 echo "BLUETOOTH-APPLET:"; find /usr/share/plasma/plasmoids/org.kde.plasma.bluetooth -type f 2>/dev/null | sort | sed 's/^/  /'
 for f in $(find /usr/share/plasma/plasmoids/org.kde.plasma.bluetooth -name 'DeviceItem.qml' 2>/dev/null); do echo "BLUETOOTH-DEVICEITEM: $f"; grep -n -i "action\|remove\|forget\|unpair" "$f" | head -40 | sed 's/^/  /'; done
+) || true
 # Bluetooth-Liste in der Leiste: Eintrag "Gerät entfernen" (mit Sicherung; nur wenn die erwarteten Stellen gefunden werden)
 (
   set +e
