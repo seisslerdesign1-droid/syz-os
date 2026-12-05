@@ -541,6 +541,11 @@ _launch=Ctrl+Shift+Esc\tCtrl+Alt+Del\tMeta+Esc
 [services][org.kde.spectacle.desktop]
 _launch=none
 RectangularRegionScreenShot=none
+ActiveWindowScreenShot=none
+CurrentMonitorScreenShot=none
+FullScreenScreenShot=none
+OpenWithoutScreenshot=none
+WindowUnderCursorScreenShot=none
 
 [services][syz-screenshot.desktop]
 _launch=Print
