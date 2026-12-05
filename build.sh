@@ -196,6 +196,7 @@ printf '[Desktop Entry]\nType=Application\nName=SyZ Austausch\nExec=/usr/local/b
 install -m 755 "$SRC/syz-gwenview-leiste.py" $INC/usr/local/sbin/syz-gwenview-leiste
 python3 -B "$SRC/syz-gwenview-leiste.py" --selftest
 install -m 755 "$SRC/syz-bthinweis.py" $INC/usr/local/bin/syz-bthinweis
+install -m 755 "$SRC/syz-orte.py" $INC/usr/local/bin/syz-orte
 cat > $INC/usr/local/bin/syz-btsenden <<'BTSEOF'
 #!/bin/sh
 # Dateien per Bluetooth an ein Geraet schicken (Auswahlfenster von KDE)
@@ -222,6 +223,8 @@ Icon=preferences-system-bluetooth
 Exec=/usr/local/bin/syz-btsenden %F
 BTMEOF
 python3 -B "$SRC/syz-bthinweis.py" --selftest
+python3 -B "$SRC/syz-orte.py" --selftest
+printf '[Desktop Entry]\nType=Application\nName=SyZ Orte\nExec=/usr/local/bin/syz-orte\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-orte.desktop
 printf '[Desktop Entry]\nType=Application\nName=SyZ Bluetooth-Hinweis\nExec=/usr/local/bin/syz-bthinweis\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-bthinweis.desktop
 install -m 755 "$SRC/syz-zip.py" $INC/usr/local/bin/syz-zip
 python3 -B "$SRC/syz-zip.py" --selftest

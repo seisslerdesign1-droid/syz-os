@@ -882,7 +882,7 @@ for f in glob.glob("/usr/share/knotifications6/*.notifyrc") + glob.glob("/usr/sh
     t = open(f, encoding="utf-8", errors="replace").read()
     for m in re.finditer(r"^\[Event/([^\]]+)\]\n(.*?)(?=^\[|\Z)", t, re.S | re.M):
         block = m.group(2)
-        if re.search(r"^Name(\[de\])?=.*(Neues Gerät|New device|Gerät erkannt|Device detected)", block, re.M | re.I):
+        if re.search(r"^Name(\[de\])?=.*(Neues Gerät|New device|Gerät erkannt|Device detected|Device plugged in|Gerät angeschlossen)", block, re.M | re.I):
             gefunden.append((os.path.basename(f), m.group(1)))
             print("MELDUNG-EREIGNIS:", f, m.group(1), [l for l in block.splitlines() if l.startswith("Name")][:2])
 if not gefunden:
