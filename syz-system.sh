@@ -860,9 +860,42 @@ PLATZPATCH
   done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo
 ) || true
-# Diagnose: woher kommt die Meldung "Neues Geraet erkannt ... wird eingerichtet"?
+# "Root" (Laufwerksname in der Seitenleiste): alle deutschen Uebersetzungen durchsuchen und anpassen, Fundstellen protokollieren
+(
+  set +e +o pipefail
+  for mo in $(grep -rl -a --include=*.mo -e "Root" -e "root" /usr/share/locale/de/LC_MESSAGES 2>/dev/null); do
+    msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null || continue
+    if grep -q -i -E '^msgid "root"$|^msgstr "root"$|^msgid "Root"$' /tmp/syz-t.po; then
+      echo "ROOT-FUNDSTELLE: $mo"; grep -n -i -B2 -A1 -E '^msgid "root"$|^msgstr "root"$' /tmp/syz-t.po | head -12 | sed 's/^/    /'
+      perl -0pi -e 's/(msgid "[Rr]oot"\nmsgstr )"[^"\n]*"/$1"C:"/g; s/(msgid "[^"\n]*"\nmsgstr )"[Rr]oot"/$1"C:"/g' /tmp/syz-t.po
+      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null && ! cmp -s /tmp/syz-t.mo "$mo"; then cp /tmp/syz-t.mo "$mo"; echo "ROOT-NAME2 GEPATCHT: $mo"; fi
+    fi
+  done
+  rm -f /tmp/syz-t.po /tmp/syz-t.mo
+  echo "ROOT-QUELLEN (nicht uebersetzt):"; grep -rl -a -e '"Root"' /usr/lib/x86_64-linux-gnu/libSolid* /usr/lib/x86_64-linux-gnu/libKF6KIO* /usr/bin/dolphin 2>/dev/null | head
+) || true
+# Meldung "Neues Geraet erkannt": Ereignis in den Benachrichtigungsdateien suchen und die allgemeine Meldung abschalten
+# (der Bluetooth-Hinweis "Verbunden: <Name>" zeigt den Geraetenamen selbst)
 ( set +e +o pipefail
-  echo "MELDUNG-NEUES-GERAET:"; grep -rl --include=*.mo -e "wird eingerichtet" /usr/share/locale/de/LC_MESSAGES 2>/dev/null | head -20; grep -rl "wird eingerichtet" /usr/share/knotifications6 /usr/share/knotifications5 2>/dev/null | head
+  python3 - <<'MELDUNG'
+import glob, re, os
+gefunden = []
+for f in glob.glob("/usr/share/knotifications6/*.notifyrc") + glob.glob("/usr/share/knotifications5/*.notifyrc"):
+    t = open(f, encoding="utf-8", errors="replace").read()
+    for m in re.finditer(r"^\[Event/([^\]]+)\]\n(.*?)(?=^\[|\Z)", t, re.S | re.M):
+        block = m.group(2)
+        if re.search(r"^Name(\[de\])?=.*(Neues Gerät|New device|Gerät erkannt|Device detected)", block, re.M | re.I):
+            gefunden.append((os.path.basename(f), m.group(1)))
+            print("MELDUNG-EREIGNIS:", f, m.group(1), [l for l in block.splitlines() if l.startswith("Name")][:2])
+if not gefunden:
+    print("MELDUNG-EREIGNIS: keines gefunden")
+os.makedirs("/etc/skel/.config", exist_ok=True)
+for datei, ereignis in gefunden:
+    rc = "/etc/skel/.config/" + datei
+    with open(rc, "a", encoding="utf-8") as fh:
+        fh.write("\n[Event/%s]\nAction=\n" % ereignis)
+    print("MELDUNG ABGESCHALTET:", rc, ereignis)
+MELDUNG
 ) || true
 # Ueberall "Desktop" statt "Arbeitsflaeche" (Uebersetzungsdateien und Menueeintraege)
 (
