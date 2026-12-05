@@ -867,8 +867,6 @@ PLATZPATCH
     msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null || continue
     if grep -q -i -E '^msgid "root"$|^msgstr "root"$|^msgid "Root"$' /tmp/syz-t.po; then
       echo "ROOT-FUNDSTELLE: $mo"; grep -n -i -B2 -A1 -E '^msgid "root"$|^msgstr "root"$' /tmp/syz-t.po | head -12 | sed 's/^/    /'
-      perl -0pi -e 's/(msgid "[Rr]oot"\nmsgstr )"[^"\n]*"/$1"C:"/g; s/(msgid "[^"\n]*"\nmsgstr )"[Rr]oot"/$1"C:"/g' /tmp/syz-t.po
-      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null && ! cmp -s /tmp/syz-t.mo "$mo"; then cp /tmp/syz-t.mo "$mo"; echo "ROOT-NAME2 GEPATCHT: $mo"; fi
     fi
   done
   rm -f /tmp/syz-t.po /tmp/syz-t.mo

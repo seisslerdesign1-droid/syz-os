@@ -29,29 +29,40 @@ LEISTE = """<ToolBar name="mainToolBar" noMerge="1" iconText="icontextright">
 ZIELE = ["/etc/skel/.local/share/kxmlgui6/gwenview", "/etc/skel/.local/share/kxmlgui5/gwenview"]
 
 
+def ausschnitt(d):
+    """Schneidet aus entpackten Daten die Beschreibung (<gui ...> ... </gui> oder <kpartgui ...>) heraus."""
+    m = re.search(rb'<(gui|kpartgui)\s+name="gwenview"', d)
+    if not m:
+        return None
+    ende = d.find(b"</" + m.group(1) + b">", m.start())
+    if ende == -1:
+        return None
+    start = d.rfind(b"<?xml", 0, m.start())
+    start = start if start != -1 and m.start() - start < 400 else m.start()
+    return d[start:ende + len(m.group(1)) + 3].decode("utf-8", "replace")
+
+
 def rc_finden(daten):
-    """Sucht die Datei gwenviewui.rc in den Rohdaten (unkomprimiert oder zlib-komprimiert)."""
-    i = daten.find(b"<!DOCTYPE kpartgui")
-    while i != -1:
-        j = daten.find(b"</kpartgui>", i)
-        if j != -1 and b'name="gwenview"' in daten[i:j]:
-            return daten[i:j + 11].decode("utf-8", "replace")
-        i = daten.find(b"<!DOCTYPE kpartgui", i + 1)
+    """Sucht die Datei gwenviewui.rc in den Rohdaten (unkomprimiert, zlib- oder zstd-komprimiert)."""
+    r = ausschnitt(daten)
+    if r:
+        return r
     for m in re.finditer(rb"\x78[\x01\x5e\x9c\xda]", daten):
         try:
             d = zlib.decompressobj().decompress(daten[m.start():m.start() + 300000], 300000)
         except zlib.error:
             continue
-        if b"kpartgui" in d[:600] and b'name="gwenview"' in d and b"</kpartgui>" in d:
-            return d[:d.find(b"</kpartgui>") + 11].decode("utf-8", "replace")
+        r = ausschnitt(d)
+        if r:
+            return r
     for m in re.finditer(rb"\x28\xb5\x2f\xfd", daten):
         try:
             p = subprocess.run(["zstd", "-dc"], input=daten[m.start():m.start() + 300000], capture_output=True, timeout=20)
         except (OSError, subprocess.SubprocessError):
             return None
-        d = p.stdout
-        if b"kpartgui" in d[:600] and b'name="gwenview"' in d and b"</kpartgui>" in d:
-            return d[:d.find(b"</kpartgui>") + 11].decode("utf-8", "replace")
+        r = ausschnitt(p.stdout)
+        if r:
+            return r
     return None
 
 
@@ -61,7 +72,7 @@ def leiste_ersetzen(rc):
 
 
 def main():
-    kandidaten = ["/usr/bin/gwenview"] + sorted(glob.glob("/usr/lib/*/libgwenview*") + glob.glob("/usr/lib/*/gwenview/*"))
+    kandidaten = ["/usr/bin/gwenview"] + sorted(glob.glob("/usr/lib/*/libgwenview*") + glob.glob("/usr/lib/*/gwenview/*") + glob.glob("/usr/lib/*/qt6/plugins/kf6/*/*gwenview*") + glob.glob("/usr/lib/*/qt6/plugins/kf6/*/*wenview*"))
     for pfad in kandidaten:
         if not os.path.isfile(pfad):
             continue
@@ -71,7 +82,9 @@ def main():
             version = re.search(r'version="(\d+)"', rc)
             print("GWENVIEW-RC GEFUNDEN in", pfad, "Version", version.group(1) if version else "?", "Leiste:", bool(neu))
             if not neu:
+                print("GWENVIEW-LEISTE: Werkzeugleiste im Text nicht gefunden")
                 return 1
+            neu = re.sub(r'(version=")(\d+)(")', lambda m: m.group(1) + str(int(m.group(2)) + 1000) + m.group(3), neu, count=1)
             for ziel in ZIELE:
                 os.makedirs(ziel, exist_ok=True)
                 open(os.path.join(ziel, "gwenviewui.rc"), "w", encoding="utf-8").write(neu)
@@ -82,6 +95,14 @@ def main():
 
 
 def selftest():
+    gui = ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE gui SYSTEM "kpartgui.dtd">\n<gui name="gwenview" version="71">\n'
+           '<ToolBar name="mainToolBar" noMerge="1"><Action name="browse"/></ToolBar>\n</gui>\n')
+    g = rc_finden(os.urandom(50) + gui.encode() + os.urandom(50))
+    assert g and g.startswith("<?xml") and g.endswith("</gui>") and "browse" in g
+    n = leiste_ersetzen(g)
+    assert n and "rotate_left" in n and 'version="71"' in n and "browse" not in n
+    g2 = rc_finden(os.urandom(100) + len(gui).to_bytes(4, "big") + zlib.compress(gui.encode()) + os.urandom(50))
+    assert g2 and "</gui>" in g2
     rc = ('<?xml version="1.0"?>\n<!DOCTYPE kpartgui SYSTEM "kpartgui.dtd">\n<kpartgui name="gwenview" version="71">\n'
           '<MenuBar><Menu name="file"><Action name="x"/></Menu></MenuBar>\n'
           '<ToolBar name="mainToolBar" noMerge="1">\n<Action name="go_start_page"/>\n<Action name="browse"/>\n</ToolBar>\n</kpartgui>\n')
