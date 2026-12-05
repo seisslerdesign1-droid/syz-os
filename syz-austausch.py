@@ -467,13 +467,76 @@ def anfragen(ip, port=TCP_PORT):
 # ---------------------------------------------------------------- Oberflaeche
 
 def fenster(backend, anderer, lokal_ordner=None, fern=None):
-    from PyQt6.QtCore import QTimer, Qt
-    from PyQt6.QtGui import QIcon
+    import atexit
+    from PyQt6.QtCore import QMimeData, QTimer, Qt, QUrl
+    from PyQt6.QtGui import QDrag, QIcon
     from PyQt6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QTreeWidget,
                                  QTreeWidgetItem, QVBoxLayout, QWidget)
 
     app = QApplication(sys.argv)
     stand = {"liste": None, "beendet": False, "text": "", "fertig": True}
+    zwischen = tempfile.mkdtemp(prefix="syz-austausch-raus-")
+    atexit.register(shutil.rmtree, zwischen, True)
+
+    class Baum(QTreeWidget):
+        """Liste der Dateien: Dateien von aussen hineinziehen und mit der Maus wieder herausziehen."""
+
+        def __init__(self, fenster):
+            super().__init__()
+            self.fenster = fenster
+            self.setAcceptDrops(True)
+            self.viewport().setAcceptDrops(True)
+            self.setDragEnabled(True)
+            self.setDragDropMode(QTreeWidget.DragDropMode.DragDrop)
+
+        def _fremd(self, e):
+            return e.mimeData().hasUrls() and not any(
+                u.isLocalFile() and u.toLocalFile().startswith(zwischen) for u in e.mimeData().urls())
+
+        def dragEnterEvent(self, e):
+            if self._fremd(e):
+                e.setDropAction(Qt.DropAction.CopyAction)
+                e.accept()
+            else:
+                e.ignore()
+
+        def dragMoveEvent(self, e):
+            if self._fremd(e):
+                e.setDropAction(Qt.DropAction.CopyAction)
+                e.accept()
+            else:
+                e.ignore()
+
+        def dropEvent(self, e):
+            if self._fremd(e):
+                e.setDropAction(Qt.DropAction.CopyAction)
+                e.accept()
+                self.fenster.hochladen([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+            else:
+                e.ignore()
+
+        def startDrag(self, actions):
+            wahl = self.fenster.ausgewaehlt()
+            if not wahl:
+                return
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                oben = []
+                for rel in wahl:
+                    backend.herunterladen(rel, os.path.join(zwischen, rel))
+                    erste = rel.split("/")[0]
+                    if erste not in oben:
+                        oben.append(erste)
+            except Exception as ex:
+                stand["text"] = "Fehler beim Herausziehen: %s" % ex
+                return
+            finally:
+                QApplication.restoreOverrideCursor()
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(os.path.join(zwischen, o)) for o in oben])
+            drag = QDrag(self)
+            drag.setMimeData(mime)
+            drag.exec(Qt.DropAction.CopyAction, Qt.DropAction.CopyAction)
 
     class Fenster(QWidget):
         def __init__(self):
@@ -486,9 +549,10 @@ def fenster(backend, anderer, lokal_ordner=None, fern=None):
             t = QLabel("Austausch mit %s" % anderer)
             t.setStyleSheet("font-size:18pt;font-weight:bold")
             v.addWidget(t)
-            v.addWidget(QLabel("Ziehen Sie Dateien oder Ordner in dieses Fenster. Beide Computer sehen dieselben Dateien "
-                               "und können sie herausnehmen. Wenn einer das Fenster schließt, ist der Austausch beendet."))
-            self.baum = QTreeWidget()
+            v.addWidget(QLabel("Ziehen Sie Dateien oder Ordner in dieses Fenster. Zum Herausnehmen ziehen Sie sie mit der Maus "
+                               "aus der Liste auf den Desktop oder in einen Ordner. Beide Computer sehen dieselben Dateien. "
+                               "Wenn einer das Fenster schließt, ist der Austausch beendet."))
+            self.baum = Baum(self)
             self.baum.setHeaderLabels(["Name", "Größe"])
             self.baum.setColumnWidth(0, 440)
             self.baum.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
@@ -534,7 +598,8 @@ def fenster(backend, anderer, lokal_ordner=None, fern=None):
                 e.acceptProposedAction()
 
         def dropEvent(self, e):
-            self.hochladen([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+            self.hochladen([u.toLocalFile() for u in e.mimeData().urls()
+                            if u.isLocalFile() and not u.toLocalFile().startswith(zwischen)])
 
         def hinzufuegen(self):
             dateien, _ = QFileDialog.getOpenFileNames(self, "Dateien hinzufügen")
