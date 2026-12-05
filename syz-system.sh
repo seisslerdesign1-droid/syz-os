@@ -1574,6 +1574,43 @@ esac
 exit 0
 SDEOF
 chmod 755 /usr/lib/systemd/system-shutdown/syz-stick.shutdown
+# Installiertes System: das Hauptlaufwerk heisst im Dateimanager "C:" statt "root" (Name des Dateisystems, wird einmal gesetzt)
+cat > /usr/local/sbin/syz-laufwerksname <<'LWEOF'
+#!/bin/sh
+grep -qw boot=live /proc/cmdline && exit 0
+[ -e /var/lib/syz-laufwerksname ] && exit 0
+DEV=$(findmnt -no SOURCE / 2>/dev/null)
+FS=$(findmnt -no FSTYPE / 2>/dev/null)
+[ -b "$DEV" ] || exit 0
+ALT=$(lsblk -no LABEL "$DEV" 2>/dev/null | head -n 1)
+[ "$ALT" = "C:" ] && { mkdir -p /var/lib; : > /var/lib/syz-laufwerksname; exit 0; }
+# nur umbenennen, wenn nirgends nach dem alten Namen gesucht wird
+if [ -n "$ALT" ] && grep -qs "LABEL=$ALT" /etc/fstab /boot/grub/grub.cfg /proc/cmdline; then exit 0; fi
+case "$FS" in
+  ext4|ext3|ext2) e2label "$DEV" "C:" ;;
+  btrfs) btrfs filesystem label / "C:" ;;
+  xfs) xfs_admin -L "C:" "$DEV" ;;
+  *) exit 0 ;;
+esac
+mkdir -p /var/lib
+: > /var/lib/syz-laufwerksname
+exit 0
+LWEOF
+chmod 755 /usr/local/sbin/syz-laufwerksname
+cat > /etc/systemd/system/syz-laufwerksname.service <<'LWSVC'
+[Unit]
+Description=Hauptlaufwerk als C: benennen
+ConditionKernelCommandLine=!boot=live
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/syz-laufwerksname
+
+[Install]
+WantedBy=multi-user.target
+LWSVC
+systemctl enable syz-laufwerksname.service
 # Sprache: Programme starten in der Sprache, in der das System installiert wurde (Systemsprache aus /etc/default/locale)
 cat > /usr/local/sbin/syz-sprache <<'SPRACHE'
 #!/bin/sh

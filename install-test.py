@@ -560,6 +560,7 @@ def installed(disk, uefi, password):
         vm.sh("echo DIAG-MELDUNGEN; grep -rH -a -i -E '^Name(\\[de\\])?=.*(Gerät|device)' /usr/share/knotifications6 2>&1 | cut -c1-200 | head -60")
         vm.sh("echo DIAG-PLACES; ls -la /home/test/.local/share/user-places.xbel 2>&1; grep -a -E 'href|title' /home/test/.local/share/user-places.xbel 2>&1 | head -60")
         check("Orte: Programm zur Umbenennung von Root in C: da", "ORTE-OK" in vm.sh("python3 /usr/local/bin/syz-orte --selftest; ls /etc/xdg/autostart/syz-orte.desktop")[1])
+        check("Hauptlaufwerk wird C: genannt", "enabled" in vm.sh("systemctl is-enabled syz-laufwerksname.service; ls /var/lib/syz-laufwerksname; lsblk -no LABEL $(findmnt -no SOURCE /)")[1] and "C:" in vm.sh("lsblk -no LABEL $(findmnt -no SOURCE /)")[1])
         check("Zahnrad-Symbol bei den Systemeinstellungen", "syz-zahnrad" in vm.sh("grep -h '^Icon=' /usr/share/applications/systemsettings.desktop /usr/share/applications/org.kde.systemsettings.desktop 2>&1; ls /usr/share/icons/hicolor/scalable/apps/syz-zahnrad.svg 2>&1")[1])
         check("Systemueberwachung hat die Seite Hardware", "hardware.page" in vm.sh("find /usr/share -name hardware.page 2>&1")[1])
         check("Dolphin heisst Explorer", "Name=Explorer" in vm.sh("grep -m1 '^Name=' /usr/share/applications/org.kde.dolphin.desktop 2>&1")[1])
