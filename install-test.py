@@ -552,7 +552,7 @@ def installed(disk, uefi, password):
         check("PDF-Viewer hat ein eigenes Symbol", "syz-pdf" in vm.sh("grep ^Icon= /usr/share/applications/syz-pdf.desktop")[1])
         check("Chrome ist fest eingebaut", "google-chrome-stable" in vm.sh("ls /usr/bin/google-chrome-stable 2>&1")[1] and "No such file" not in vm.sh("ls /usr/bin/google-chrome-stable 2>&1")[1])
         check("Chrome wird gleich nach dem Start geladen", "OnBootSec=10s" in vm.sh("systemctl cat syz-chrome.timer")[1])
-        check("Druck-Taste startet Spectacle", "Print" in vm.sh("grep -A1 spectacle /etc/skel/.config/kglobalshortcutsrc /home/test/.config/kglobalshortcutsrc")[1])
+        check("Druck-Taste startet das Screenshot-Programm", "_launch=Print" in vm.sh("grep -A1 syz-screenshot.desktop /etc/skel/.config/kglobalshortcutsrc /home/test/.config/kglobalshortcutsrc")[1])
         check("PDF-Viewer: Selbsttest", "SELFTEST OK" in vm.sh("QT_QPA_PLATFORM=offscreen python3 /usr/local/bin/syz-pdf --selftest /tmp/pdftest 2>&1 | tail -n 5", 180)[1])
         check("Bildschirm geht nie aus (Energie-Einstellung kommt an)", "TurnOffDisplayWhenIdle=false" in vm.sh("kreadconfig6 --file powerdevilrc --group AC --group Display --key TurnOffDisplayWhenIdle; cat /home/test/.config/powerdevilrc /etc/xdg/powerdevilrc 2>&1")[1] and "TurnOffDisplayWhenIdle=true" not in vm.sh("cat /home/test/.config/powerdevilrc /etc/xdg/powerdevilrc 2>&1")[1])
         check("Installer: Passwort-Satz mit (optional) vorhanden", "Sichern des Kontos (optional)" in vm.sh("grep -r -a -o 'Sichern des Kontos (optional)' /usr/lib --include=*calamares*.so* 2>&1 | head -n 3")[1])
