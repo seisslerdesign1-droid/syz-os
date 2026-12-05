@@ -211,6 +211,8 @@ fi
 exit 0
 BTEEOF
 chmod 755 $INC/usr/local/bin/syz-btentfernen
+# Doppelklick auf einen Rechner unter "Netzwerk" (Dolphin) startet die Anfrage
+printf '[Desktop Entry]\nType=Application\nName=SyZ Austausch verbinden\nExec=/usr/local/bin/syz-austausch --verbinden %%u\nMimeType=x-scheme-handler/syz-austausch;\nNoDisplay=true\n' > $INC/usr/share/applications/syz-austausch-verbinden.desktop
 printf '[Desktop Entry]\nType=Application\nName=Bluetooth-Gerät entfernen\nExec=/usr/local/bin/syz-btentfernen %%u\nMimeType=x-scheme-handler/syz-btremove;\nNoDisplay=true\n' > $INC/usr/share/applications/syz-btentfernen.desktop
 cat > $INC/usr/local/bin/syz-btsenden <<'BTSEOF'
 #!/bin/sh
@@ -807,6 +809,7 @@ application/vnd.microsoft.portable-executable=syz-exe.desktop
 application/x-msi=syz-exe.desktop
 x-scheme-handler/mailto=thunderbird.desktop
 x-scheme-handler/syz-btremove=syz-btentfernen.desktop
+x-scheme-handler/syz-austausch=syz-austausch-verbinden.desktop
 x-scheme-handler/http=google-chrome.desktop
 x-scheme-handler/https=google-chrome.desktop
 text/html=google-chrome.desktop

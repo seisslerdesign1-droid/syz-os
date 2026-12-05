@@ -263,16 +263,19 @@ def rechner_empfangen(eigene_id_vorhanden=None):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(("", UDP_PORT))
+    s.settimeout(5)
     gesehen = {}
     while True:
         try:
             daten, adr = s.recvfrom(2048)
             p = json.loads(daten.decode("utf-8"))
+            if p.get("k") != KENNUNG or p.get("id") == EIGENE_ID:
+                continue
+            gesehen[adr[0]] = {"name": str(p.get("name"))[:80], "ip": adr[0], "port": int(p.get("port") or TCP_PORT), "zeit": time.time()}
+        except socket.timeout:
+            pass
         except (OSError, ValueError):
             continue
-        if p.get("k") != KENNUNG or p.get("id") == EIGENE_ID:
-            continue
-        gesehen[adr[0]] = {"name": str(p.get("name"))[:80], "ip": adr[0], "port": int(p.get("port") or TCP_PORT), "zeit": time.time()}
         jetzt = time.time()
         gesehen = {k: v for k, v in gesehen.items() if jetzt - v["zeit"] < 15}
         try:
@@ -281,6 +284,52 @@ def rechner_empfangen(eigene_id_vorhanden=None):
             os.replace(tmp, PEERS_DATEI)
         except OSError:
             pass
+        try:
+            netzwerk_eintraege(list(gesehen.values()))
+        except OSError:
+            pass
+
+
+NETZWERK_VORSATZ = "syz-austausch-"
+
+
+def netzwerk_eintraege(liste, verzeichnis=None):
+    """Legt fuer jeden gefundenen Rechner einen Eintrag in "Netzwerk" (Dolphin, remote:/) an und entfernt alte.
+    Doppelklick darauf startet 'syz-austausch --verbinden syz-austausch://IP:PORT/'."""
+    verz = verzeichnis or os.path.expanduser("~/.local/share/remoteview")
+    os.makedirs(verz, exist_ok=True)
+    soll = {}
+    for r in liste:
+        ip = str(r["ip"])
+        if not ip.replace(".", "").isdigit():
+            continue
+        name = "".join(c for c in str(r["name"]) if c.isprintable() and c not in "\r\n")[:80] or ip
+        soll[NETZWERK_VORSATZ + ip.replace(".", "-") + ".desktop"] = (
+            "[Desktop Entry]\nType=Link\nName=%s\nIcon=computer\nURL=syz-austausch://%s:%d/\n" % (name, ip, int(r["port"])))
+    for datei in os.listdir(verz):
+        if datei.startswith(NETZWERK_VORSATZ) and datei not in soll:
+            os.remove(os.path.join(verz, datei))
+    for datei, inhalt in soll.items():
+        pfad = os.path.join(verz, datei)
+        try:
+            if open(pfad).read() == inhalt:
+                continue
+        except OSError:
+            pass
+        with open(pfad, "w") as f:
+            f.write(inhalt)
+
+
+def ziel_aus_adresse(text):
+    """'syz-austausch://IP:PORT/' oder 'IP' -> (ip, port)"""
+    t = text.strip()
+    if t.startswith("syz-austausch:"):
+        t = t.split(":", 1)[1].lstrip("/")
+    t = t.split("/")[0]
+    ip, _, port = t.partition(":")
+    if not ip.replace(".", "").isdigit():
+        raise ValueError("ungueltige Adresse")
+    return ip, int(port) if port.isdigit() else TCP_PORT
 
 
 def rechner_lesen(datei=None):
@@ -571,6 +620,11 @@ def fenster(backend, anderer, lokal_ordner=None, fern=None):
 
 
 def verbinden(ip, port=TCP_PORT):
+    if str(ip).startswith("syz-austausch:") or ":" in str(ip):
+        try:
+            ip, port = ziel_aus_adresse(str(ip))
+        except ValueError:
+            return 1
     subprocess.Popen(["kdialog", "--passivepopup", "Warte auf die Bestätigung des anderen Computers …", "8"])
     ergebnis = anfragen(ip, port)
     if ergebnis[0] != "ok":
@@ -644,6 +698,27 @@ def selftest():
         json.dump([{"name": "X", "ip": "1.2.3.4", "port": 1, "zeit": time.time()},
                    {"name": "alt", "ip": "1.2.3.5", "port": 1, "zeit": time.time() - 100}], open(d, "w"))
         assert [r["name"] for r in rechner_lesen(d)] == ["X"]
+    # Eintraege in "Netzwerk"
+    with tempfile.TemporaryDirectory() as t:
+        netzwerk_eintraege([{"name": "PC-A (hans)", "ip": "192.168.1.5", "port": 47475},
+                            {"name": "x\nURL=evil", "ip": "192.168.1.6", "port": 47475}], t)
+        dat = sorted(os.listdir(t))
+        assert dat == ["syz-austausch-192-168-1-5.desktop", "syz-austausch-192-168-1-6.desktop"], dat
+        inhalt = open(os.path.join(t, dat[0])).read()
+        assert "Name=PC-A (hans)" in inhalt and "URL=syz-austausch://192.168.1.5:47475/" in inhalt, inhalt
+        assert [z for z in open(os.path.join(t, dat[1])).read().splitlines() if z.startswith("URL=")] == ["URL=syz-austausch://192.168.1.6:47475/"]
+        open(os.path.join(t, "fremd.desktop"), "w").write("x")
+        netzwerk_eintraege([{"name": "PC-A (hans)", "ip": "192.168.1.5", "port": 47475}], t)
+        assert sorted(os.listdir(t)) == ["fremd.desktop", "syz-austausch-192-168-1-5.desktop"]
+        netzwerk_eintraege([], t)
+        assert os.listdir(t) == ["fremd.desktop"]
+    assert ziel_aus_adresse("syz-austausch://192.168.1.5:47475/") == ("192.168.1.5", 47475)
+    assert ziel_aus_adresse("syz-austausch://10.0.0.2/") == ("10.0.0.2", TCP_PORT)
+    try:
+        ziel_aus_adresse("syz-austausch://evil.example/")
+        raise AssertionError("Name statt IP erlaubt")
+    except ValueError:
+        pass
     server.shutdown()
     print("AUSTAUSCH-OK")
 
