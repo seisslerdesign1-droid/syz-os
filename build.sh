@@ -197,6 +197,21 @@ install -m 755 "$SRC/syz-gwenview-leiste.py" $INC/usr/local/sbin/syz-gwenview-le
 python3 -B "$SRC/syz-gwenview-leiste.py" --selftest
 install -m 755 "$SRC/syz-bthinweis.py" $INC/usr/local/bin/syz-bthinweis
 install -m 755 "$SRC/syz-orte.py" $INC/usr/local/bin/syz-orte
+cat > $INC/usr/local/bin/syz-btentfernen <<'BTEEOF'
+#!/bin/sh
+# Bluetooth-Geraet vergessen. Aufruf ueber die Adresse "syz-btremove:AA-BB-CC-DD-EE-FF" aus der Bluetooth-Liste in der Leiste.
+A=$(printf '%s' "$1" | sed 's/^syz-btremove://; s#^/*##; s#/*$##' | tr '-' ':')
+printf '%s' "$A" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' || exit 1
+NAME=$(bluetoothctl info "$A" 2>/dev/null | sed -n 's/^[[:space:]]*Name: //p' | head -n 1)
+if bluetoothctl remove "$A" >/dev/null 2>&1; then
+  kdialog --title "Bluetooth" --passivepopup "Gerät entfernt: ${NAME:-$A}" 5 2>/dev/null
+else
+  kdialog --title "Bluetooth" --passivepopup "Gerät konnte nicht entfernt werden." 5 2>/dev/null
+fi
+exit 0
+BTEEOF
+chmod 755 $INC/usr/local/bin/syz-btentfernen
+printf '[Desktop Entry]\nType=Application\nName=Bluetooth-Gerät entfernen\nExec=/usr/local/bin/syz-btentfernen %%u\nMimeType=x-scheme-handler/syz-btremove;\nNoDisplay=true\n' > $INC/usr/share/applications/syz-btentfernen.desktop
 cat > $INC/usr/local/bin/syz-btsenden <<'BTSEOF'
 #!/bin/sh
 # Dateien per Bluetooth an ein Geraet schicken (Auswahlfenster von KDE)
@@ -791,6 +806,7 @@ application/x-msdownload=syz-exe.desktop
 application/vnd.microsoft.portable-executable=syz-exe.desktop
 application/x-msi=syz-exe.desktop
 x-scheme-handler/mailto=thunderbird.desktop
+x-scheme-handler/syz-btremove=syz-btentfernen.desktop
 x-scheme-handler/http=google-chrome.desktop
 x-scheme-handler/https=google-chrome.desktop
 text/html=google-chrome.desktop

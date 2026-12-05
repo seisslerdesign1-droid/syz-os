@@ -1143,9 +1143,12 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/content
     if not m or "Device" not in t or "QQC2.Action" not in t:
         print("BLUETOOTH-ENTFERNEN NICHT MOEGLICH (Anker fehlt):", f)
         continue
-    neu_aktion = ('\n        QQC2.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
-                  '            onTriggered: Adapter.removeDevice(Device)\n        },')
-    t2 = t[:m.end()] + neu_aktion + t[m.end():]
+    aktion = ('QQC2.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
+              '            onTriggered: Qt.openUrlExternally("syz-btremove:" + Device.address.replace(/:/g, "-"))\n        }')
+    t2 = t[:m.end()] + "\n        " + aktion + "," + t[m.end():]
+    # zusaetzlich als Knopf direkt in der Zeile (ohne Aufklappen)
+    if "additionalActions" not in t2:
+        t2 = t2[:m.start()] + "additionalActions: [\n        " + aktion + "\n    ]\n    " + t2[m.start():]
     if t2.count("{") != t2.count("}") or t2.count("[") != t2.count("]"):
         print("BLUETOOTH-ENTFERNEN ABGEBROCHEN (Klammern):", f)
         continue
