@@ -11,7 +11,7 @@ import subprocess
 import sys
 import zlib
 
-LEISTE = """<ToolBar name="mainToolBar" noMerge="1" iconText="icontextright">
+LEISTE = """<ToolBar name="mainToolBar" noMerge="1" iconText="icononly">
     <Action name="go_previous" />
     <Action name="go_next" />
     <Separator />

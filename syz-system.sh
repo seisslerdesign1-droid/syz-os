@@ -308,6 +308,21 @@ VERSTECKEN
 ) || true
 # Rechtsklick: das englisch-technische "Komprimieren" von Ark entfaellt, dafuer gibt es "ZIP-Datei erstellen" (syz-zip)
 find /usr/lib -name 'compressfileitemaction.so' -print -delete
+# Bilderanzeige: Fenster mindestens so breit, dass die ganze Werkzeugleiste sichtbar bleibt (auch bei kleinen Bildern)
+mkdir -p /etc/skel/.config
+cat > /etc/skel/.config/kwinrulesrc <<'KWR'
+[General]
+count=1
+rules=syz-gwenview-breite
+
+[syz-gwenview-breite]
+Description=Bilderanzeige: Mindestbreite
+wmclass=gwenview
+wmclasscomplete=false
+wmclassmatch=2
+minsize=760,420
+minsizerule=2
+KWR
 # Bilderanzeige (Gwenview): Werkzeugleiste mit Bearbeitung statt Haus/Ansehen/Seitenleiste
 ( set +e; python3 /usr/local/sbin/syz-gwenview-leiste ) || true
 # Rechtsklick-Menue aufraeumen: Zusatzmodule fuer Teilen, Stichwoerter, Aktivitaeten, "In neuen Ordner verschieben"
