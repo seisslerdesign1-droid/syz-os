@@ -1564,6 +1564,13 @@ for T in /dev/tty1 /dev/console; do
   printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > $T 2>/dev/null
 done
 sleep 6
+# Sicherheitsnetz: bleibt der Rechner danach haengen (manche Geraete tun das mit dem Stick als Systemlaufwerk), hart neu starten bzw. ausschalten
+sleep 4
+sync
+case "$1" in
+  poweroff|halt) echo o > /proc/sysrq-trigger 2>/dev/null ;;
+  *) echo b > /proc/sysrq-trigger 2>/dev/null ;;
+esac
 exit 0
 SDEOF
 chmod 755 /usr/lib/systemd/system-shutdown/syz-stick.shutdown
