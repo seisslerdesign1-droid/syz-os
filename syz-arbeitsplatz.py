@@ -28,6 +28,14 @@ def lsblk():
         return {"blockdevices": []}
 
 
+def systemreserviert(dev):
+    """Kleine Hilfspartitionen von Windows (System-reserviert, Wiederherstellung, EFI) sollen nicht erscheinen."""
+    name = (dev.get("label") or "").lower()
+    klein = int(dev.get("size") or 0) < 1_500_000_000
+    stichworte = ("system reserved", "system-reserviert", "systemreserviert", "reserved", "recovery", "wiederherstellung", "winre", "efi", "esp")
+    return klein and dev.get("mountpoint") != "/" and any(w in name for w in stichworte)
+
+
 def laufwerke(daten=None):
     """Liste von Laufwerken: dict(pfad, name, groesse, mount, extern, fs)."""
     daten = daten if daten is not None else lsblk()
@@ -37,7 +45,8 @@ def laufwerke(daten=None):
         typ = dev.get("type")
         fs = dev.get("fstype")
         if typ in ("part", "disk") and fs and fs not in ("swap", "LVM2_member", "crypto_LUKS", "linux_raid_member", "squashfs") \
-                and (dev.get("parttype") or "").lower() not in EFI_UND_CO and not str(dev.get("name", "")).startswith(("loop", "zram", "ram")):
+                and (dev.get("parttype") or "").lower() not in EFI_UND_CO and not str(dev.get("name", "")).startswith(("loop", "zram", "ram")) \
+                and not systemreserviert(dev):
             wurzel = eltern or dev
             extern = bool(int(wurzel.get("hotplug") or 0)) or bool(int(wurzel.get("rm") or 0)) or wurzel.get("tran") == "usb"
             mount = dev.get("mountpoint")
@@ -170,7 +179,8 @@ def selftest():
         {"name": "sda", "path": "/dev/sda", "type": "disk", "size": 500107862016, "hotplug": False, "rm": False, "tran": "sata", "children": [
             {"name": "sda1", "path": "/dev/sda1", "type": "part", "size": 104857600, "fstype": "vfat", "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"},
             {"name": "sda2", "path": "/dev/sda2", "type": "part", "size": 400000000000, "fstype": "ntfs", "label": "Windows", "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"},
-            {"name": "sda3", "path": "/dev/sda3", "type": "part", "size": 90000000000, "fstype": "ext4", "mountpoint": "/", "parttype": "0fc63daf"}]},
+            {"name": "sda3", "path": "/dev/sda3", "type": "part", "size": 90000000000, "fstype": "ext4", "mountpoint": "/", "parttype": "0fc63daf"},
+            {"name": "sda4", "path": "/dev/sda4", "type": "part", "size": 575700000, "fstype": "ntfs", "label": "System-reserviert", "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"}]},
         {"name": "sdb", "path": "/dev/sdb", "type": "disk", "size": 16000000000, "hotplug": True, "rm": True, "tran": "usb", "children": [
             {"name": "sdb1", "path": "/dev/sdb1", "type": "part", "size": 16000000000, "fstype": "exfat", "label": "STICK"}]},
         {"name": "loop0", "path": "/dev/loop0", "type": "loop", "size": 1, "fstype": "squashfs"}]}

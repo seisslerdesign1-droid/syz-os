@@ -283,6 +283,29 @@ for f in /usr/share/applications/wine*.desktop /usr/share/applications/winetrick
   sed -i '/^NoDisplay=/d' "$f"
   sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$f"
 done
+# Zusaetzlich nach Inhalt suchen (Konqueror, Hilfe-Zentrum, ImageMagick): Dateiname und Ordner sind nicht immer die erwarteten
+( set +e +o pipefail
+  python3 - <<'VERSTECKEN'
+import glob, os, re
+muster = re.compile(r"^Exec=\s*(\S*/)?(konqueror|kfmclient|khelpcenter|display(-im7\S*)?|import(-im7\S*)?|compare(-im7\S*)?|animate(-im7\S*)?|montage(-im7\S*)?|stream(-im7\S*)?|identify(-im7\S*)?|conjure(-im7\S*)?|composite(-im7\S*)?|mogrify(-im7\S*)?)(\s|$)", re.M)
+orte = ["/usr/share/applications", "/usr/local/share/applications", "/usr/share/applications/kde4", "/usr/share/kservices5", "/var/lib/flatpak/exports/share/applications"]
+n = 0
+for ort in orte:
+    for f in glob.glob(ort + "/**/*.desktop", recursive=True):
+        try:
+            t = open(f, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        if "NoDisplay=true" in t or not muster.search(t) or "syz-" in os.path.basename(f):
+            continue
+        t = re.sub(r"^NoDisplay=.*\n?", "", t, flags=re.M)
+        t = t.replace("[Desktop Entry]", "[Desktop Entry]\nNoDisplay=true", 1)
+        open(f, "w", encoding="utf-8").write(t)
+        print("VERSTECKT:", f)
+        n += 1
+print("VERSTECKT INSGESAMT:", n)
+VERSTECKEN
+) || true
 # Rechtsklick: das englisch-technische "Komprimieren" von Ark entfaellt, dafuer gibt es "ZIP-Datei erstellen" (syz-zip)
 find /usr/lib -name 'compressfileitemaction.so' -print -delete
 # Bilderanzeige (Gwenview): Werkzeugleiste mit Bearbeitung statt Haus/Ansehen/Seitenleiste
@@ -842,6 +865,13 @@ PLATZPATCH
     if msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null; then
       sed -i 's/^msgstr "Wechselmedien"$/msgstr "Laufwerke"/' /tmp/syz-t.po
       if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null; then cp /tmp/syz-t.mo "$mo"; echo "LAUFWERKE GEPATCHT: $mo"; fi
+    fi
+  done
+  # Ueberschrift "Fremdgeraet" in der Seitenleiste heisst "Netzwerk"
+  for mo in $(grep -rl -a --include=*.mo "Fremdgerät" /usr/share/locale/de/LC_MESSAGES 2>/dev/null); do
+    if msgunfmt "$mo" -o /tmp/syz-t.po 2>/dev/null; then
+      perl -0pi -e 's/(msgid "Remote"\nmsgstr )"Fremdgerät"/$1"Netzwerk"/g' /tmp/syz-t.po
+      if msgfmt /tmp/syz-t.po -o /tmp/syz-t.mo 2>/dev/null && ! cmp -s /tmp/syz-t.mo "$mo"; then cp /tmp/syz-t.mo "$mo"; echo "NETZWERK-UEBERSCHRIFT GEPATCHT: $mo"; fi
     fi
   done
   # Der Ordner heisst auf der Platte "Desktop", also soll er auch so in der Seitenleiste stehen
