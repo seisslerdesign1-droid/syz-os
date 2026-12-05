@@ -1146,9 +1146,7 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/content
     aktion = ('QQC2.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
               '            onTriggered: Qt.openUrlExternally("syz-btremove:" + Device.address.replace(/:/g, "-"))\n        }')
     t2 = t[:m.end()] + "\n        " + aktion + "," + t[m.end():]
-    # zusaetzlich als Knopf direkt in der Zeile (ohne Aufklappen)
-    if "additionalActions" not in t2:
-        t2 = t2[:m.start()] + "additionalActions: [\n        " + aktion + "\n    ]\n    " + t2[m.start():]
+    # (additionalActions gibt es in dieser Plasma-Version nicht: Build 38 zeigte deshalb einen Ladefehler)
     if t2.count("{") != t2.count("}") or t2.count("[") != t2.count("]"):
         print("BLUETOOTH-ENTFERNEN ABGEBROCHEN (Klammern):", f)
         continue
@@ -1156,6 +1154,24 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/content
     open(f, "w", encoding="utf-8").write(t2)
     print("BLUETOOTH-ENTFERNEN EINGEBAUT:", f)
 BTQML
+) || true
+# Startmenue: Standard-Favoriten (Discover ...) ersetzen, damit sie schon beim ersten Start stimmen
+(
+  set +e
+  python3 - <<'KICKFAV'
+import glob, re
+FAV = "applications:syz-chrome.desktop,applications:syz-store.desktop,applications:org.kde.dolphin.desktop,applications:syz-arbeitsplatz.desktop,applications:systemsettings.desktop"
+for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml"):
+    t = open(f, encoding="utf-8").read()
+    m = re.search(r'(<entry name="favorites"[^>]*>\s*<default>)(.*?)(</default>)', t, re.S)
+    if not m:
+        print("KICKOFF-FAVORITEN: Eintrag nicht gefunden:", f)
+        continue
+    print("KICKOFF-FAVORITEN ALT:", m.group(2).strip())
+    open(f + ".orig", "w", encoding="utf-8").write(t)
+    open(f, "w", encoding="utf-8").write(t[:m.start(2)] + FAV + t[m.end(2):])
+    print("KICKOFF-FAVORITEN GESETZT:", f)
+KICKFAV
 ) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
 (
