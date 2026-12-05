@@ -408,7 +408,7 @@ def install(uefi, password):
         end = time.time() + 2400
         state = None
         while time.time() < end:
-            state = vm.see("fehlgeschlagen", "abgeschlossen", "Alles erledigt", "neu starten", timeout=0)
+            state = vm.see("fehlgeschlagen", "abgeschlossen", "Alles erledigt", "neu starten", "Fertig!", "Starten Sie jetzt neu", timeout=0)
             if state:
                 break
             time.sleep(20)
