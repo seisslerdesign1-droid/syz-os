@@ -1567,7 +1567,7 @@ if plymouth --ping >/dev/null 2>&1; then
   plymouth display-message --text="USB-Stick jetzt entfernen" >/dev/null 2>&1
 else
   chvt 1 >/dev/null 2>&1
-  printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > /dev/tty1 2>/dev/null
+  printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Danach startet der Rechner neu.\n   Passiert das nicht von selbst: Ein-/Aus-Taste\n   ca. 5 Sekunden halten, dann den Rechner\n   wieder einschalten.\n' > /dev/tty1 2>/dev/null
 fi
 sleep 8
 exit 0
@@ -1595,7 +1595,7 @@ cat > /usr/lib/systemd/system-shutdown/syz-stick.shutdown <<'SDEOF'
 grep -q boot=live /proc/cmdline 2>/dev/null || exit 0
 case "$1" in reboot|poweroff|halt|kexec) ;; *) exit 0 ;; esac
 for T in /dev/tty1 /dev/console; do
-  printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Der Rechner startet gleich neu.\n' > $T 2>/dev/null
+  printf '\033[2J\033[H\n\n\n   ===================================\n   USB-STICK JETZT ENTFERNEN\n   ===================================\n\n   Danach startet der Rechner neu.\n   Passiert das nicht von selbst: Ein-/Aus-Taste\n   ca. 5 Sekunden halten, dann den Rechner\n   wieder einschalten.\n' > $T 2>/dev/null
 done
 sleep 6
 # Sicherheitsnetz: bleibt der Rechner danach haengen (manche Geraete tun das mit dem Stick als Systemlaufwerk), hart neu starten bzw. ausschalten
