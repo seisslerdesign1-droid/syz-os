@@ -193,6 +193,8 @@ printf '[Desktop Entry]\nType=Application\nName=SyZ Laufwerkswache\nExec=/usr/lo
 install -m 755 "$SRC/syz-austausch.py" $INC/usr/local/bin/syz-austausch
 timeout 120 python3 -B "$SRC/syz-austausch.py" --selftest
 printf '[Desktop Entry]\nType=Application\nName=SyZ Austausch\nExec=/usr/local/bin/syz-austausch --dienst\nNoDisplay=true\nOnlyShowIn=KDE;\n' > $INC/etc/xdg/autostart/syz-austausch.desktop
+install -m 755 "$SRC/syz-gwenview-leiste.py" $INC/usr/local/sbin/syz-gwenview-leiste
+python3 -B "$SRC/syz-gwenview-leiste.py" --selftest
 install -m 755 "$SRC/syz-bthinweis.py" $INC/usr/local/bin/syz-bthinweis
 cat > $INC/usr/local/bin/syz-btsenden <<'BTSEOF'
 #!/bin/sh

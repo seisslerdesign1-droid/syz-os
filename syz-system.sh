@@ -286,36 +286,7 @@ done
 # Rechtsklick: das englisch-technische "Komprimieren" von Ark entfaellt, dafuer gibt es "ZIP-Datei erstellen" (syz-zip)
 find /usr/lib -name 'compressfileitemaction.so' -print -delete
 # Bilderanzeige (Gwenview): Werkzeugleiste mit Bearbeitung statt Haus/Ansehen/Seitenleiste
-(
-  set +e
-  python3 - <<'GWPATCH'
-import glob, re
-dateien = glob.glob("/usr/share/kxmlgui*/gwenview/gwenviewui.rc")
-print("GWENVIEW-RC:", dateien)
-neu = """<ToolBar name="mainToolBar" noMerge="1" iconText="icontextright">
-    <Action name="go_previous" />
-    <Action name="go_next" />
-    <Separator />
-    <Action name="rotate_left" />
-    <Action name="rotate_right" />
-    <Action name="mirror" />
-    <Action name="flip" />
-    <Action name="crop" />
-    <Separator />
-    <Action name="share" />
-    <Action name="fullscreen" />
-    <Action name="hamburger_menu" />
-  </ToolBar>"""
-for d in dateien:
-    t = open(d, encoding="utf-8").read()
-    t2, n = re.subn(r'<ToolBar name="mainToolBar".*?</ToolBar>', neu, t, count=1, flags=re.S)
-    if n:
-        open(d, "w", encoding="utf-8").write(t2)
-        print("GWENVIEW-TOOLBAR GEPATCHT:", d)
-    else:
-        print("GWENVIEW-TOOLBAR NICHT GEFUNDEN:", d)
-GWPATCH
-) || true
+( set +e; python3 /usr/local/sbin/syz-gwenview-leiste ) || true
 # Rechtsklick-Menue aufraeumen: Zusatzmodule fuer Teilen, Stichwoerter, Aktivitaeten, "In neuen Ordner verschieben"
 ( set +e +o pipefail
 echo "KFILEITEMACTIONS VORHER:"; find /usr/lib /usr/share/kio/servicemenus /usr/share/kservices5 -ipath '*fileitemaction*' -o -ipath '*servicemenus*' 2>/dev/null | sort | sed 's/^/  /'
@@ -932,9 +903,11 @@ rightbrace = G-rightbrace
 102nd = G-102nd
 m = G-m
 KEYDEOF
-  if command -v keyd >/dev/null 2>&1; then
-    echo "KEYD: $(keyd --version 2>&1 | head -1)"
-    keyd check /etc/keyd/default.conf 2>&1 | head -5 | sed 's/^/KEYD-PRUEFUNG: /'
+  KEYD=$(command -v keyd || ls /usr/bin/keyd /usr/sbin/keyd /usr/local/bin/keyd 2>/dev/null | head -1)
+  echo "KEYD-DATEIEN: $(dpkg -L keyd 2>/dev/null | grep -E 'bin/keyd|keyd.service' | tr '\n' ' ')"
+  if [ -n "$KEYD" ]; then
+    echo "KEYD: $KEYD $($KEYD --version 2>&1 | head -1)"
+    $KEYD check /etc/keyd/default.conf 2>&1 | head -5 | sed 's/^/KEYD-PRUEFUNG: /'
     systemctl enable keyd.service 2>&1 | head -2
   else
     echo "KEYD FEHLT"
@@ -1089,10 +1062,10 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/content
         print("BLUETOOTH-ENTFERNEN SCHON DA:", f)
         continue
     m = re.search(r"contextualActions\s*:\s*\[", t)
-    if not m or "Device" not in t:
+    if not m or "Device" not in t or "QQC2.Action" not in t:
         print("BLUETOOTH-ENTFERNEN NICHT MOEGLICH (Anker fehlt):", f)
         continue
-    neu_aktion = ('\n        PlasmaCore.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
+    neu_aktion = ('\n        QQC2.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
                   '            onTriggered: Adapter.removeDevice(Device)\n        },')
     t2 = t[:m.end()] + neu_aktion + t[m.end():]
     if t2.count("{") != t2.count("}") or t2.count("[") != t2.count("]"):
@@ -1100,7 +1073,7 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/content
         continue
     open(f + ".orig", "w", encoding="utf-8").write(t)
     open(f, "w", encoding="utf-8").write(t2)
-    print("BLUETOOTH-ENTFERNEN EINGEBAUT:", f, "PlasmaCore im Kopf:", "PlasmaCore" in t)
+    print("BLUETOOTH-ENTFERNEN EINGEBAUT:", f)
 BTQML
 ) || true
 # Letzte Seite der Installation: kurzer deutscher Hinweis zum Neustart und zum USB-Stick (gleich langer Austausch im Quelltext, wie oben)
