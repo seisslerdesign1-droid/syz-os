@@ -1649,8 +1649,14 @@ case "$FS" in
   xfs) xfs_admin -L "C:" "$DEV" ;;
   *) exit 0 ;;
 esac
-mkdir -p /var/lib
-: > /var/lib/syz-laufwerksname
+# Das System merkt sich den alten Namen (udev-Datenbank): neu einlesen lassen, sonst zeigt Dolphin bis zum naechsten Start "root"
+udevadm trigger --action=change --subsystem-match=block >/dev/null 2>&1
+udevadm settle --timeout=10 >/dev/null 2>&1
+NEU=$(blkid -o value -s LABEL "$DEV" 2>/dev/null)
+if [ "$NEU" = "C:" ]; then
+  mkdir -p /var/lib
+  : > /var/lib/syz-laufwerksname
+fi
 exit 0
 LWEOF
 chmod 755 /usr/local/sbin/syz-laufwerksname
