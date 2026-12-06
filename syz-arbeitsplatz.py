@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SyZ Arbeitsplatz: zeigt alle Laufwerke wie in Windows (mit Groesse und Belegung).
 Doppelklick oeffnet das Laufwerk. Mit --wache: oeffnet neu eingesteckte USB-Sticks von selbst."""
-import json
+import json, re
 import os
 import shutil
 import subprocess
@@ -48,7 +48,8 @@ def laufwerke(daten=None):
                 and (dev.get("parttype") or "").lower() not in EFI_UND_CO and not str(dev.get("name", "")).startswith(("loop", "zram", "ram")) \
                 and not systemreserviert(dev):
             wurzel = eltern or dev
-            extern = bool(int(wurzel.get("hotplug") or 0)) or bool(int(wurzel.get("rm") or 0)) or wurzel.get("tran") == "usb"
+            # nur echte USB-/Wechsellaufwerke; "hotplug" melden auch fest eingebaute SATA-Platten
+            extern = bool(int(wurzel.get("rm") or 0)) or wurzel.get("tran") == "usb"
             mount = dev.get("mountpoint")
             if mount in ("[SWAP]",):
                 return
@@ -90,19 +91,21 @@ def belegung(mount):
         return None
 
 
-def einhaengen(pfad, mount=None):
+def einhaengen(pfad, mount=None, still=False):
     """Gibt den Einhaengeort zurueck (haengt das Laufwerk bei Bedarf ein), sonst None."""
     if mount:
         return mount
     r = subprocess.run(["udisksctl", "mount", "-b", pfad], capture_output=True, text=True, timeout=30)
     text = r.stdout + r.stderr
-    if " at " in text:
-        return text.split(" at ", 1)[1].strip().rstrip(".").strip("`'")
-    if "AlreadyMounted" in text and " at " not in text:
+    treffer = re.match(r"\s*Mounted\s+\S+\s+at\s+(.+?)\.?\s*$", r.stdout)
+    if r.returncode == 0 and treffer and os.path.isdir(treffer.group(1).strip("`'")):
+        return treffer.group(1).strip("`'")
+    if "AlreadyMounted" in text:
         for d in laufwerke():
             if d["pfad"] == pfad and d["mount"]:
                 return d["mount"]
-    subprocess.run(["kdialog", "--error", "Das Laufwerk konnte nicht geöffnet werden.\n\n" + text.strip()])
+    if not still:
+        subprocess.run(["kdialog", "--error", "Das Laufwerk konnte nicht geöffnet werden.\n\n" + text.strip()])
     return None
 
 
@@ -140,6 +143,7 @@ def eigenschaften(l):
 
 def wache():
     """Merkt sich die beim Start vorhandenen Laufwerke und oeffnet jedes neue externe Laufwerk."""
+    time.sleep(10)  # nach dem Start erst alles erkennen lassen, damit nichts Vorhandenes als "neu" gilt
     bekannt = {l["pfad"] for l in laufwerke()}
     while True:
         time.sleep(2)
@@ -147,9 +151,9 @@ def wache():
         for pfad, l in jetzt.items():
             if pfad not in bekannt:
                 bekannt.add(pfad)
-                if l["extern"]:
+                if l["extern"] and not (l["mount"] or "").startswith("/run/live"):
                     time.sleep(1)
-                    ort = einhaengen(pfad, l["mount"])
+                    ort = einhaengen(pfad, l["mount"], still=True)
                     if ort:
                         subprocess.Popen(["/usr/local/bin/syz-arbeitsplatz", "--pfad", ort])
         bekannt &= set(jetzt)  # entfernte Laufwerke vergessen, damit ein erneutes Einstecken wieder öffnet
