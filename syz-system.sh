@@ -1144,7 +1144,7 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.bluetooth/content
         print("BLUETOOTH-ENTFERNEN NICHT MOEGLICH (Anker fehlt):", f)
         continue
     aktion = ('QQC2.Action {\n            text: "Gerät entfernen"\n            icon.name: "edit-delete"\n'
-              '            onTriggered: Qt.openUrlExternally("syz-btremove:" + Device.address.replace(/:/g, "-"))\n        }')
+              '            onTriggered: Qt.openUrlExternally("syz-btremove:" + String(root.model.Address).replace(/:/g, "-"))\n        }')
     t2 = t[:m.end()] + "\n        " + aktion + "," + t[m.end():]
     # (additionalActions gibt es in dieser Plasma-Version nicht: Build 38 zeigte deshalb einen Ladefehler)
     if t2.count("{") != t2.count("}") or t2.count("[") != t2.count("]"):
@@ -1166,6 +1166,11 @@ for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/
     m = re.search(r'(<entry name="favorites"[^>]*>\s*<default>)(.*?)(</default>)', t, re.S)
     if not m:
         print("KICKOFF-FAVORITEN: Eintrag nicht gefunden:", f)
+        for z in t.splitlines():
+            if "avorit" in z or "iscover" in z:
+                print("  XML:", z.strip()[:200])
+        import subprocess
+        print(subprocess.run("grep -rIn -i 'discover' /usr/share/plasma/plasmoids/org.kde.plasma.kickoff /usr/share/plasma/plasmoids/org.kde.plasma.kicker 2>/dev/null | cut -c1-220 | head -20; ls /usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config", shell=True, capture_output=True, text=True).stdout)
         continue
     print("KICKOFF-FAVORITEN ALT:", m.group(2).strip())
     open(f + ".orig", "w", encoding="utf-8").write(t)
