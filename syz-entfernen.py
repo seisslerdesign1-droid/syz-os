@@ -74,6 +74,29 @@ def platz_dahinter(windows, nachbarn_weg):
     return any(abs(p["Offset"] - ende) < 16 * 1024 * 1024 for p in nachbarn_weg)
 
 
+def vorgaenger(parts, weg):
+    """Partitionen (nicht geloescht), die direkt vor einer geloeschten Linux-Partition liegen, auf derselben Platte.
+    Sie bekommen den frei gewordenen Platz zurueck (bei einer Ein-Platten-Installation ist das C:)."""
+    ergebnis = []
+    for p in weg:
+        for q in parts:
+            if q["DiskNumber"] != p["DiskNumber"] or q["PartitionNumber"] == p["PartitionNumber"]:
+                continue
+            if any(q["DiskNumber"] == w["DiskNumber"] and q["PartitionNumber"] == w["PartitionNumber"] for w in weg):
+                continue
+            if abs((q["Offset"] + q["Size"]) - p["Offset"]) < 16 * 1024 * 1024 and q not in ergebnis:
+                ergebnis.append(q)
+    return ergebnis
+
+
+def windows_platte(parts, weg):
+    """Platte mit dem Windows-Start (bei zwei Platten nicht die, auf der Linux liegt)."""
+    for p in parts or []:
+        if p.get("IsSystem") or p.get("IsBoot"):
+            return p["DiskNumber"]
+    return weg[0]["DiskNumber"]
+
+
 def ps(befehl):
     r = subprocess.run(["powershell", "-NoProfile", "-Command", befehl], capture_output=True, text=True)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
@@ -132,7 +155,7 @@ def lesen():
 def entfernen(weg, log, parts=None, platten=None, laufwerk="C", nur_platte=None):
     """Stellt den Start auf Windows, loescht die Partitionen und vergroessert das Laufwerk. Gibt eine Meldung zurueck.
     Reihenfolge mit Absicht: erst Windows-Start sicherstellen, dann loeschen (so bleibt der PC auch bei einem Abbruch startbar)."""
-    plat = nur_platte if nur_platte is not None else weg[0]["DiskNumber"]
+    plat = nur_platte if nur_platte is not None else windows_platte(parts, weg)
     mbr = ist_mbr(platten or [], plat)
     if mbr:
         bp = boot_partition(parts or [], plat)
@@ -161,12 +184,24 @@ def entfernen(weg, log, parts=None, platten=None, laufwerk="C", nur_platte=None)
         if code != 0:
             return "Eine Partition liess sich nicht löschen: " + out.strip()[:300]
         log("Partition gelöscht: %d.%d (%s)" % (p["DiskNumber"], p["PartitionNumber"], human(p["Size"])))
-    code, out = ps("$m=Get-PartitionSupportedSize -DriveLetter %s; $c=(Get-Partition -DriveLetter %s).Size; "
-                   "if ($m.SizeMax -gt $c + 64MB) { Resize-Partition -DriveLetter %s -Size $m.SizeMax; 'VERGROESSERT' } else { 'KEIN-PLATZ' }" % (laufwerk, laufwerk, laufwerk))
-    if "VERGROESSERT" in out:
-        return "SyZ OS ist entfernt und %s: ist jetzt größer. Der PC startet ab jetzt nur noch Windows." % laufwerk
-    return ("SyZ OS ist entfernt und der PC startet nur noch Windows. Der frei gewordene Platz liegt aber nicht direkt hinter %s: "
-            "(z. B. wegen einer Wiederherstellungspartition) und wurde deshalb nicht automatisch zugeordnet." % laufwerk)
+    try:
+        _, neue = lesen()
+    except Exception:
+        neue = []
+    erweitert, nicht = [], []
+    for q in vorgaenger(parts or [], weg):
+        if not any(n["DiskNumber"] == q["DiskNumber"] and n["PartitionNumber"] == q["PartitionNumber"] for n in neue):
+            continue
+        d, n = q["DiskNumber"], q["PartitionNumber"]
+        name = ("%s:" % q["DriveLetter"]) if q.get("DriveLetter") else "Partition %d auf Platte %d" % (n, d)
+        code, out = ps("$m=Get-PartitionSupportedSize -DiskNumber %d -PartitionNumber %d; $c=(Get-Partition -DiskNumber %d -PartitionNumber %d).Size; "
+                       "if ($m.SizeMax -gt $c + 64MB) { Resize-Partition -DiskNumber %d -PartitionNumber %d -Size $m.SizeMax; 'VERGROESSERT' } else { 'KEIN-PLATZ' }" % (d, n, d, n, d, n))
+        (erweitert if "VERGROESSERT" in out else nicht).append(name)
+        log("Platz zurückgegeben an %s" % name if "VERGROESSERT" in out else "Nicht vergrößert: %s" % name)
+    if erweitert:
+        return "SyZ OS ist entfernt und der Platz ging zurück an %s. Der PC startet ab jetzt nur noch Windows." % ", ".join(erweitert)
+    return ("SyZ OS ist entfernt und der PC startet nur noch Windows. Der frei gewordene Platz liegt aber nicht direkt hinter einer Windows-Partition "
+            "(z. B. wegen einer Wiederherstellungspartition oder weil die ganze Platte gelöscht wurde) und wurde deshalb nicht automatisch zugeordnet.")
 
 
 def ist_admin():
@@ -227,6 +262,19 @@ def selftest():
            "description debian\n\nFirmwareanwendung (101fffff)\n---\nidentifier {bbbb-2222}\ndescription Windows Boot Manager\n")
     assert eigene_starteintraege(bcd) == ["{aaaa-1111}"], eigene_starteintraege(bcd)
     assert human(1536) == "1.5 KB"
+    # Zwei Platten: Windows auf Platte 0, Spiele auf Platte 2, Linux hinter den Spielen
+    zwei = [{"DiskNumber": 0, "PartitionNumber": 1, "Size": 100 * 2**20, "Offset": 2**20, "IsSystem": True, "GptType": "{C12A7328-F81F-11D2-BA4B-00A0C93EC93B}"},
+            {"DiskNumber": 0, "PartitionNumber": 2, "Size": 200 * 2**30, "Offset": 101 * 2**20, "IsBoot": True, "DriveLetter": "C", "GptType": "{EBD0A0A2-B9E5-4433-87C0-68B6B72699C7}"},
+            {"DiskNumber": 2, "PartitionNumber": 1, "Size": 300 * 2**30, "Offset": 2**20, "DriveLetter": "D", "GptType": "{EBD0A0A2-B9E5-4433-87C0-68B6B72699C7}"},
+            {"DiskNumber": 2, "PartitionNumber": 2, "Size": 100 * 2**30, "Offset": 300 * 2**30 + 2**20, "GptType": "{0FC63DAF-8483-4772-8E79-3D69D8477DE4}"},
+            {"DiskNumber": 2, "PartitionNumber": 3, "Size": 8 * 2**30, "Offset": 400 * 2**30 + 2**20, "GptType": "{0657FD6D-A4AB-43C4-84E5-0933C84B4F4F}"}]
+    zplatten = [{"Number": 0, "BusType": "NVMe"}, {"Number": 2, "BusType": "SATA"}]
+    zweg = linux_partitionen(zwei, zplatten)
+    assert [(p["DiskNumber"], p["PartitionNumber"]) for p in zweg] == [(2, 2), (2, 3)], zweg
+    assert [(q["DiskNumber"], q["PartitionNumber"]) for q in vorgaenger(zwei, zweg)] == [(2, 1)]
+    assert windows_platte(zwei, zweg) == 0
+    ein = vorgaenger(parts, weg)
+    assert [(q["DiskNumber"], q["PartitionNumber"]) for q in ein] == [(0, 2)], ein
     print("ENTFERNEN-OK")
     return 0
 

@@ -1160,10 +1160,10 @@ BTQML
   set +e
   python3 - <<'KICKFAV'
 import glob, re
-FAV = "applications:syz-chrome.desktop,applications:syz-store.desktop,applications:org.kde.dolphin.desktop,applications:syz-arbeitsplatz.desktop,applications:systemsettings.desktop"
-for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml"):
+FAV = "syz-chrome.desktop,syz-store.desktop,org.kde.dolphin.desktop,syz-arbeitsplatz.desktop,systemsettings.desktop"
+for f in glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml") + glob.glob("/usr/share/plasma/plasmoids/org.kde.plasma.kicker/contents/config/main.xml"):
     t = open(f, encoding="utf-8").read()
-    m = re.search(r'(<entry name="favorites"[^>]*>\s*<default>)(.*?)(</default>)', t, re.S)
+    m = re.search(r'(<entry name="favorites"[^>]*>(?:(?!</entry>).)*?<default>)(.*?)(</default>)', t, re.S)
     if not m:
         print("KICKOFF-FAVORITEN: Eintrag nicht gefunden:", f)
         for z in t.splitlines():
