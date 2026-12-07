@@ -172,6 +172,32 @@ def datei_starten(pfad):
     return True
 
 
+def kopier_quellen(quellen, ziel):
+    """Welche der hineingezogenen Dateien wirklich kopiert werden: nicht, was schon im Zielordner liegt, und keinen Ordner in sich selbst."""
+    ziel = os.path.realpath(ziel)
+    ergebnis = []
+    for q in quellen:
+        r = os.path.realpath(q)
+        if not os.path.exists(r) or os.path.dirname(r) == ziel or ziel == r or ziel.startswith(r.rstrip("/") + "/"):
+            continue
+        ergebnis.append(q)
+    return ergebnis
+
+
+KOPIER_SH = ('ziel="$1"; shift; if cp -r --backup=numbered -- "$@" "$ziel/"; then kdialog --passivepopup "Kopieren abgeschlossen." 4; '
+             'else kdialog --error "Das Kopieren hat nicht geklappt.\n\nPrüfen Sie, ob auf dem Laufwerk Platz ist und es nicht schreibgeschützt ist."; fi')
+
+
+def hinein_kopieren(quellen, ziel):
+    """Dateien im Hintergrund in den Zielordner kopieren (vorhandene Dateien werden nie ueberschrieben, sondern nummeriert gesichert)."""
+    quellen = kopier_quellen(quellen, ziel)
+    if not quellen or not os.path.isdir(ziel):
+        return 0
+    subprocess.Popen(["sh", "-c", KOPIER_SH, "sh", ziel] + list(quellen))
+    subprocess.Popen(["kdialog", "--passivepopup", "Kopieren läuft …", "3"])
+    return len(quellen)
+
+
 def installer_laeuft():
     """Laeuft gerade die Installation (Calamares)? Dann richtet sie Platten ein, und die Wache darf nichts oeffnen."""
     try:
@@ -249,6 +275,15 @@ def selftest():
         assert ordnername(os.path.join(d, "home")) == "Benutzer" and ordnername(d) is None
     assert ignoriert("/run/live/medium") and ignoriert("/tmp/calamares-root-4y3bph6u") and ignoriert("/") and not ignoriert("/media/user/STICK") and not ignoriert(None)
     assert [datei_art(x) for x in ("/m/Setup.EXE", "/m/a.msi", "/m/SyzDraw-1.0-x86_64.AppImage", "/m/x.deb", "/m/foto.png")] == ["windows", "windows", "appimage", "deb", None]
+    import tempfile as _t
+    with _t.TemporaryDirectory() as z, _t.TemporaryDirectory() as q:
+        open(os.path.join(q, "a.txt"), "w").write("x")
+        os.makedirs(os.path.join(z, "sub"))
+        assert kopier_quellen([os.path.join(q, "a.txt"), os.path.join(q, "gibtsnicht")], z) == [os.path.join(q, "a.txt")]
+        assert kopier_quellen([os.path.join(z, "sub")], os.path.join(z, "sub")) == []
+        assert kopier_quellen([z], os.path.join(z, "sub")) == []
+        open(os.path.join(z, "b.txt"), "w").write("x")
+        assert kopier_quellen([os.path.join(z, "b.txt")], z) == []
     print("ARBEITSPLATZ-OK")
 
 
@@ -316,6 +351,9 @@ def fenster(startpfad=None):
         def supportedDragActions(self):
             return Qt.DropAction.CopyAction  # Herausziehen kopiert immer, nie verschieben (nichts geht vom Stick verloren)
 
+        def supportedDropActions(self):
+            return Qt.DropAction.CopyAction
+
         def data(self, index, rolle=Qt.ItemDataRole.DisplayRole):
             if rolle == Qt.ItemDataRole.DisplayRole and index.column() == 0:
                 pfad = self.sourceModel().filePath(self.mapToSource(index))
@@ -326,7 +364,32 @@ def fenster(startpfad=None):
 
     proxy = Ordnerfilter()
     proxy.setSourceModel(modell)
-    ansicht = QTreeView()
+    class Baum(QTreeView):
+        """Ordneransicht: Dateien lassen sich herausziehen (Kopie) und hineinziehen (auf einen Ordner oder in den freien Bereich)."""
+        def dragEnterEvent(self, e):
+            e.acceptProposedAction() if e.mimeData().hasUrls() else e.ignore()
+
+        def dragMoveEvent(self, e):
+            e.acceptProposedAction() if e.mimeData().hasUrls() else e.ignore()
+
+        def dropEvent(self, e):
+            if not e.mimeData().hasUrls():
+                e.ignore()
+                return
+            quellen = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+            index = self.indexAt(e.position().toPoint())
+            ziel = nav["verlauf"][-1] if nav["verlauf"] else None
+            if index.isValid():
+                kandidat = modell.filePath(proxy.mapToSource(index))
+                if os.path.isdir(kandidat):
+                    ziel = kandidat
+            if ziel and hinein_kopieren(quellen, ziel):
+                e.setDropAction(Qt.DropAction.CopyAction)
+                e.accept()
+            else:
+                e.ignore()
+
+    ansicht = Baum()
     ansicht.setModel(proxy)
     ansicht.setRootIsDecorated(False)
     ansicht.setSortingEnabled(True)
@@ -334,8 +397,9 @@ def fenster(startpfad=None):
     ansicht.setColumnWidth(0, 380)
     ansicht.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     ansicht.setDragEnabled(True)
-    ansicht.setAcceptDrops(False)
-    ansicht.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+    ansicht.setAcceptDrops(True)
+    ansicht.setDropIndicatorShown(True)
+    ansicht.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
     ansicht.setDefaultDropAction(Qt.DropAction.CopyAction)
     ansicht.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     v1.addWidget(ansicht)
