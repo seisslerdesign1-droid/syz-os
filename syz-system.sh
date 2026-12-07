@@ -873,6 +873,51 @@ for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
 print("PLATZ-HINWEIS DATEIEN:", n)
 PLATZPATCH
 ) || true
+# Partitionsseite: die beiden Auswahlpunkte heissen "Parallel zu Windows installieren" und "Festplatte loeschen und nur SyZ OS installieren".
+# Gleich langer Austausch im englischen Quelltext (dann greift Calamares' eigene Uebersetzung nicht mehr und der Text bleibt, wie er ist)
+(
+  set +e
+  python3 - <<'TITELPATCH'
+import os, re
+ERSATZ = [
+    (re.compile(rb"<strong>Install alongside</strong><br/>[^\0]*"), [
+        "<strong>Parallel zu Windows installieren</strong><br/>Windows wird verkleinert, %1 bekommt Platz.",
+        "<strong>Parallel zu Windows installieren</strong><br/>Windows wird verkleinert.",
+        "<strong>Parallel zu Windows installieren</strong>"]),
+    (re.compile(rb"<strong>Erase disk</strong><br/>[^\0]*"), [
+        '<strong>Festplatte löschen und nur SyZ OS installieren</strong><br/>Alle Daten gehen <font color="red">verloren</font>.',
+        '<strong>Festplatte löschen und nur SyZ OS installieren</strong><br/>Alle Daten gehen verloren.',
+        "<strong>Festplatte löschen und nur SyZ OS installieren</strong>"]),
+]
+n = 0
+for root in ("/usr/lib", "/usr/share/calamares", "/etc/calamares"):
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            if os.path.islink(p) or ".so" not in f or "calamares" not in p.lower():
+                continue
+            try:
+                b = open(p, "rb").read()
+            except Exception:
+                continue
+            geaendert = False
+            for muster, varianten in ERSATZ:
+                for alt in set(muster.findall(b)):
+                    for v in varianten:
+                        neu = v.encode("utf-8")
+                        if len(neu) <= len(alt):
+                            b = b.replace(alt, neu + b"\0" * (len(alt) - len(neu)))
+                            print("AUSWAHL-TITEL GEPATCHT:", p, len(alt), "->", len(neu), v[:60])
+                            n += 1
+                            geaendert = True
+                            break
+                    else:
+                        print("AUSWAHL-TITEL ZU KURZ:", p, alt[:80])
+            if geaendert:
+                open(p, "wb").write(b)
+print("AUSWAHL-TITEL INSGESAMT:", n)
+TITELPATCH
+) || true
 # Seitenleiste im Dateimanager: "Wechselmedien" heisst hier "Laufwerke" (Übersetzungsdateien neu erzeugen)
 (
   set +e
@@ -1237,6 +1282,8 @@ def edit(name, drop, add):
 edit("users.conf", ["passwordRequirements", "hostname", "allowWeakPasswords", "allowWeakPasswordsDefault"],
      'passwordRequirements: {}\nhostname:\n    location: EtcFile\n    writeHostsFile: true\n    template: "SyZ-PC"\n')
 edit("bootloader.conf", ["efiBootloaderId"], 'efiBootloaderId: "debian"\n')
+# Manuelle Partitionierung ausblenden (die Auswahl bleibt: parallel zu Windows oder Festplatte loeschen)
+edit("partition.conf", ["allowManualPartitioning"], 'allowManualPartitioning: false\n')
 # Ohne Internet gibt es keine Ortung: dann gilt Berlin (sonst New York und amerikanische Formate)
 edit("locale.conf", ["region", "zone"], 'region: "Europe"\nzone: "Berlin"\n')
 PY
