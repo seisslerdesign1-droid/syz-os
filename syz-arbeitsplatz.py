@@ -141,6 +141,37 @@ def eigenschaften(l):
     subprocess.run(["kdialog", "--title", "Eigenschaften", "--msgbox", text])
 
 
+def datei_art(pfad):
+    """Was passiert bei Doppelklick? windows (.exe/.msi), appimage, deb oder None (dann oeffnet KDE die Datei normal)."""
+    n = os.path.basename(pfad).lower()
+    if n.endswith((".exe", ".msi")):
+        return "windows"
+    if n.endswith(".appimage"):
+        return "appimage"
+    if n.endswith(".deb"):
+        return "deb"
+    return None
+
+
+APPIMAGE_SH = ('d="$HOME/.local/share/syz-appimages"; mkdir -p "$d" && cp -f "$1" "$d/" && chmod +x "$d/$(basename "$1")" '
+               '&& APPIMAGE_EXTRACT_AND_RUN=1 exec "$d/$(basename "$1")"')
+DEB_SH = 'sudo apt install -y "$1"; echo; read -r -p "Fertig. Zum Schliessen die Eingabetaste druecken."'
+
+
+def datei_starten(pfad):
+    """Programme von einem Stick starten oder installieren. True, wenn behandelt (sonst soll KDE die Datei oeffnen)."""
+    art = datei_art(pfad)
+    if art == "windows":
+        subprocess.Popen(["/usr/local/bin/syz-windows", pfad])
+    elif art == "appimage":
+        subprocess.Popen(["sh", "-c", APPIMAGE_SH, "sh", pfad])
+    elif art == "deb":
+        subprocess.Popen(["konsole", "-e", "sh", "-c", DEB_SH, "sh", pfad])
+    else:
+        return False
+    return True
+
+
 def installer_laeuft():
     """Laeuft gerade die Installation (Calamares)? Dann richtet sie Platten ein, und die Wache darf nichts oeffnen."""
     try:
@@ -217,13 +248,14 @@ def selftest():
         assert versteckte_namen(d) == {"bin", "etc"}
         assert ordnername(os.path.join(d, "home")) == "Benutzer" and ordnername(d) is None
     assert ignoriert("/run/live/medium") and ignoriert("/tmp/calamares-root-4y3bph6u") and ignoriert("/") and not ignoriert("/media/user/STICK") and not ignoriert(None)
+    assert [datei_art(x) for x in ("/m/Setup.EXE", "/m/a.msi", "/m/SyzDraw-1.0-x86_64.AppImage", "/m/x.deb", "/m/foto.png")] == ["windows", "windows", "appimage", "deb", None]
     print("ARBEITSPLATZ-OK")
 
 
 def fenster(startpfad=None):
     from PyQt6.QtCore import QDir, QSortFilterProxyModel, Qt, QTimer, QUrl
     from PyQt6.QtGui import QDesktopServices, QFileSystemModel, QIcon
-    from PyQt6.QtWidgets import (QApplication, QFrame, QMenu, QPushButton, QStackedWidget, QTreeView, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
+    from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QMenu, QPushButton, QStackedWidget, QTreeView, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
     app = QApplication(sys.argv)
     win = QWidget()
@@ -281,6 +313,9 @@ def fenster(startpfad=None):
             pfad = quelle.filePath(index)
             return os.path.basename(pfad) not in self.versteckt(os.path.dirname(pfad))
 
+        def supportedDragActions(self):
+            return Qt.DropAction.CopyAction  # Herausziehen kopiert immer, nie verschieben (nichts geht vom Stick verloren)
+
         def data(self, index, rolle=Qt.ItemDataRole.DisplayRole):
             if rolle == Qt.ItemDataRole.DisplayRole and index.column() == 0:
                 pfad = self.sourceModel().filePath(self.mapToSource(index))
@@ -298,6 +333,11 @@ def fenster(startpfad=None):
     ansicht.sortByColumn(0, Qt.SortOrder.AscendingOrder)
     ansicht.setColumnWidth(0, 380)
     ansicht.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    ansicht.setDragEnabled(True)
+    ansicht.setAcceptDrops(False)
+    ansicht.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+    ansicht.setDefaultDropAction(Qt.DropAction.CopyAction)
+    ansicht.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     v1.addWidget(ansicht)
     stapel.addWidget(seite1)
     nav = {"verlauf": [], "wurzel": None}
@@ -335,7 +375,7 @@ def fenster(startpfad=None):
         pfad = modell.filePath(proxy.mapToSource(index))
         if os.path.isdir(pfad):
             gehe(pfad)
-        else:
+        elif not datei_starten(pfad):
             QDesktopServices.openUrl(QUrl.fromLocalFile(pfad))
 
     def ordner_menue(punkt):
@@ -343,7 +383,8 @@ def fenster(startpfad=None):
         akt = nav["verlauf"][-1] if nav["verlauf"] else None
         pfad = modell.filePath(proxy.mapToSource(index)) if index.isValid() else akt
         m = QMenu(win)
-        a1 = m.addAction("Öffnen") if index.isValid() else None
+        art = datei_art(pfad) if index.isValid() else None
+        a1 = m.addAction({"windows": "Installieren / starten", "appimage": "Starten", "deb": "Installieren"}.get(art, "Öffnen")) if index.isValid() else None
         a2 = m.addAction("Im Dateimanager öffnen (kopieren, löschen, umbenennen …)")
         wahl = m.exec(ansicht.viewport().mapToGlobal(punkt))
         if a1 is not None and wahl is a1:
