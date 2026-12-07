@@ -234,6 +234,13 @@ def remove(app_id):
         return 0
     else:
         code = 0
+        # AppImage-Programme (vom Arbeitsplatz gestartet): die kopierte Datei gleich mit entfernen
+        for wort in field(text, "Exec").replace('"', "").split():
+            if os.path.isabs(wort) and os.path.dirname(wort) == os.path.join(HOME, ".local/share/syz-appimages") and os.path.isfile(wort):
+                try:
+                    os.remove(wort)
+                except OSError:
+                    pass
     if code != 0:
         info(app, "Hat nicht geklappt", name + " konnte nicht entfernt werden.")
         return 1
@@ -248,11 +255,38 @@ def remove(app_id):
     return 0
 
 
+LOG = os.path.join(HOME, ".local/share/syz/deinstall.log")
+
+
+def fehler_melden(app_id, exc):
+    """Jeder Fehler kommt in eine Protokolldatei und als Meldung auf den Bildschirm (statt dass einfach nichts passiert)."""
+    import traceback
+    text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write("%s  --remove %s\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), app_id, text))
+    except OSError:
+        pass
+    print(text, file=sys.stderr)
+    for cmd in (["kdialog", "--error", "Das Deinstallieren hat nicht geklappt.\n\n%s\n\nDetails stehen in %s" % (str(exc)[:200], LOG)],
+                ["notify-send", "SyZ OS", "Das Deinstallieren hat nicht geklappt: %s" % str(exc)[:120]]):
+        try:
+            subprocess.run(cmd, timeout=60)
+            break
+        except (OSError, subprocess.SubprocessError):
+            continue
+
+
 def main(argv):
     if len(argv) > 1 and argv[1] == "--scan":
         return scan()
     if len(argv) > 2 and argv[1] == "--remove":
-        return remove(argv[2])
+        try:
+            return remove(argv[2])
+        except Exception as exc:  # noqa: BLE001
+            fehler_melden(argv[2], exc)
+            return 1
     print(__doc__)
     return 0
 
