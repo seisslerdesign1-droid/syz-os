@@ -881,9 +881,13 @@ PLATZPATCH
 import os, re
 ERSATZ = [
     (re.compile(rb"<strong>Install alongside</strong><br/>[^\0]*"), [
-        "<strong>Parallel zu Windows installieren</strong><br/>Windows wird verkleinert, %1 bekommt Platz.",
-        "<strong>Parallel zu Windows installieren</strong><br/>Windows wird verkleinert.",
+        "<strong>Empfohlen: Parallel zu Windows installieren</strong><br/>Windows bleibt erhalten.",
+        "<strong>Empfohlen: Parallel zu Windows installieren</strong>",
         "<strong>Parallel zu Windows installieren</strong>"]),
+    (re.compile(rb"<strong>Replace a partition</strong><br/>[^\0]*"), [
+        "<strong>Nicht empfohlen: Partition ersetzen</strong><br/>Nur Experten!",
+        "<strong>Nicht empfohlen: Partition ersetzen</strong>",
+        "<strong>Nicht empfohlen: Ersetzen</strong>"]),
     (re.compile(rb"<strong>Erase disk</strong><br/>[^\0]*"), [
         '<strong>Festplatte löschen und nur SyZ OS installieren</strong><br/>Alle Daten gehen <font color="red">verloren</font>.',
         '<strong>Festplatte löschen und nur SyZ OS installieren</strong><br/>Alle Daten gehen verloren.',
