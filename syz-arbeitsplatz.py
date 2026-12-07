@@ -141,6 +141,20 @@ def eigenschaften(l):
     subprocess.run(["kdialog", "--title", "Eigenschaften", "--msgbox", text])
 
 
+def installer_laeuft():
+    """Laeuft gerade die Installation (Calamares)? Dann richtet sie Platten ein, und die Wache darf nichts oeffnen."""
+    try:
+        return subprocess.run(["pgrep", "-f", "calamares"], capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+def ignoriert(mount):
+    """Einhaengeorte, die nie geoeffnet werden: das Live-System und das Ziel der Installation."""
+    m = mount or ""
+    return m.startswith("/run/live") or m.startswith("/tmp/calamares") or m.startswith("/target") or m == "/"
+
+
 def wache():
     """Merkt sich die beim Start vorhandenen Laufwerke und oeffnet jedes neue externe Laufwerk."""
     time.sleep(10)  # nach dem Start erst alles erkennen lassen, damit nichts Vorhandenes als "neu" gilt
@@ -148,10 +162,13 @@ def wache():
     while True:
         time.sleep(2)
         jetzt = {l["pfad"]: l for l in laufwerke()}
+        if installer_laeuft():
+            bekannt |= set(jetzt)  # waehrend der Installation entstehende Platten gelten nicht als "neu"
+            continue
         for pfad, l in jetzt.items():
             if pfad not in bekannt:
                 bekannt.add(pfad)
-                if l["extern"] and not (l["mount"] or "").startswith("/run/live"):
+                if l["extern"] and not ignoriert(l["mount"]):
                     time.sleep(1)
                     ort = einhaengen(pfad, l["mount"], still=True)
                     if ort:
@@ -199,6 +216,7 @@ def selftest():
         open(os.path.join(d, "home", ".directory"), "w").write("[Desktop Entry]\nName=Benutzer\n")
         assert versteckte_namen(d) == {"bin", "etc"}
         assert ordnername(os.path.join(d, "home")) == "Benutzer" and ordnername(d) is None
+    assert ignoriert("/run/live/medium") and ignoriert("/tmp/calamares-root-4y3bph6u") and ignoriert("/") and not ignoriert("/media/user/STICK") and not ignoriert(None)
     print("ARBEITSPLATZ-OK")
 
 
