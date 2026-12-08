@@ -945,6 +945,13 @@ systemctl enable syz-chrome.timer
   if [ -x /usr/bin/google-chrome-stable ]; then echo "CHROME EINGEBAUT"; else echo "CHROME NICHT EINGEBAUT"; fi
 ) || true
 
+# FUSE fuer AppImage-Programme (ohne dieses Modul meldet sich jedes AppImage mit einem Fehler). Klappt es nicht, bleibt der Bau trotzdem heil
+(
+  set +e
+  DEBIAN_FRONTEND=noninteractive apt-get install -y libfuse2t64 fuse3
+  if dpkg -s libfuse2t64 > /dev/null 2>&1; then echo "FUSE EINGEBAUT"; else echo "FUSE NICHT EINGEBAUT"; fi
+) || true
+
 # Appstore: nur der SyZ Store ist sichtbar, Discover bleibt fuer Updates im Hintergrund
 chmod +x /usr/local/bin/syz-store /etc/skel/Desktop/syz-store.desktop /etc/skel/Desktop/syz-update.desktop
 mkdir -p /var/lib/flatpak/exports/share/applications
