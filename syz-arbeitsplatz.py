@@ -154,7 +154,7 @@ def datei_art(pfad):
 
 
 APPIMAGE_SH = ('d="$HOME/.local/share/syz-appimages"; mkdir -p "$d" && cp -f "$1" "$d/" && chmod +x "$d/$(basename "$1")" '
-               '&& APPIMAGE_EXTRACT_AND_RUN=1 exec "$d/$(basename "$1")"')
+               '&& APPIMAGE_EXTRACT_AND_RUN=1 ELECTRON_DISABLE_SANDBOX=1 exec "$d/$(basename "$1")"')
 DEB_SH = 'sudo apt install -y "$1"; echo; read -r -p "Fertig. Zum Schliessen die Eingabetaste druecken."'
 
 
